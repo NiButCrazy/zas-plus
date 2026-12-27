@@ -42,6 +42,10 @@ pub struct Textos {
     pub idioma: &'static str,
     pub idioma_automatico: &'static str,
     pub cerrar: &'static str,
+    pub ver_si_hay_nueva: &'static str,
+    /// La versión va después del «#»: el navegador no se la manda a nadie.
+    pub pagina_version: &'static str,
+    pub sin_navegador: &'static str,
 
     pub filtro_imagenes: &'static str,
     pub filtro_todos: &'static str,
@@ -83,6 +87,9 @@ static ESPANOL: Textos = Textos {
     idioma: "Idioma (Language)",
     idioma_automatico: "El de Windows",
     cerrar: "Cerrar\tEsc",
+    ver_si_hay_nueva: "Ver si hay una nueva",
+    pagina_version: concat!("https://zas.centeran.com/es/version/#", env!("CARGO_PKG_VERSION")),
+    sin_navegador: "No se pudo abrir el navegador",
 
     filtro_imagenes: "Imágenes",
     filtro_todos: "Todos los archivos",
@@ -126,6 +133,9 @@ static INGLES: Textos = Textos {
     idioma: "Language (Idioma)",
     idioma_automatico: "Same as Windows",
     cerrar: "Close\tEsc",
+    ver_si_hay_nueva: "Check for a newer one",
+    pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
+    sin_navegador: "Could not open the browser",
 
     filtro_imagenes: "Images",
     filtro_todos: "All files",

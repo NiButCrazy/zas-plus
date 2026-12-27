@@ -19,6 +19,7 @@ pub enum Accion {
     AlAbrir(AlAbrir),
     Idioma(Idioma),
     Cerrar,
+    VerSiHayNueva,
 }
 
 /// Lo que hoy está elegido.
@@ -98,5 +99,8 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         renglon(s, texto, e.idioma == i, Accion::Idioma(i))?;
     }
     separar()?;
-    renglon(menu, t.cerrar, false, Accion::Cerrar)
+    renglon(menu, t.cerrar, false, Accion::Cerrar)?;
+    separar()?;
+    let version = format!("Zas {} · {}", env!("CARGO_PKG_VERSION"), t.ver_si_hay_nueva);
+    renglon(menu, &version, false, Accion::VerSiHayNueva)
 }

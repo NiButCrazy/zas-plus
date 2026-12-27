@@ -124,6 +124,26 @@ espera_alternancia() {
   for i in 1 2; do espera_color "$1, rojo" 960 540 ff0000; espera_color "$1, verde" 960 540 00ff00; done
 }
 
+# El último renglón del menú abre la página de la versión, en el idioma elegido y sin que Zas se cierre.
+version() {
+  local v; v=$(basename "$(ls /dist/Instalar-Zas-*.exe)" .exe); v=${v#Instalar-Zas-}
+  printf '#!/bin/sh\necho "$1" >>/tmp/navegador.txt\n' >/tmp/navegador; chmod +x /tmp/navegador
+  wine reg add 'HKCU\Software\Wine\WineBrowser' /v Browsers /d /tmp/navegador /f >/dev/null 2>&1
+  local n=0 esperada
+  for esperada in "https://zas.centeran.com/version/#$v" "https://zas.centeran.com/es/version/#$v"; do
+    n=$((n + 1))
+    [ $n = 2 ] && wine reg add 'HKCU\Software\Zas' /v Idioma /t REG_DWORD /d 1 /f >/dev/null 2>&1
+    rm -f /tmp/navegador.txt; (wine zas.exe 'Z:\muestras\zas-12mp.jpg' &)
+    espera_titulo 'zas-12mp.jpg - Zas'; sleep 0.6
+    xdotool mousemove 960 300 click 3; foto "version-menu-$n"; tecla Up Return
+    for _ in $(seq 60); do [ -s /tmp/navegador.txt ] && break; sleep 0.1; done
+    [ "$(cat /tmp/navegador.txt 2>/dev/null)" = "$esperada" ] || echo "FALLA: se esperaba $esperada y se abrió «$(cat /tmp/navegador.txt 2>/dev/null)»"
+    [ -n "$(titulo)" ] || echo 'FALLA: Zas se cerró al ver la versión'
+    cierra; reabre
+  done
+  echo LISTO
+}
+
 formatos() {
   mkdir -p /tmp/f; cp /tools/muestras/* /tmp/f/
   # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.png, p3.avif, p3.heic, p3.jpg
