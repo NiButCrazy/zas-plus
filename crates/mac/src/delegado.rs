@@ -30,7 +30,7 @@ pub fn ejecutar() {
     // El mensaje con la foto ya suele estar esperando. AppKit lo leería recién al final de su
     // arranque, después de cargar menús y servicios que para verla no hacen falta.
     delegado.escuchar();
-    atender(&app);
+    asomarse(&app);
     let limite = Instant::now() + PACIENCIA_INICIAL;
     while con_app(|a| a.falta_mostrar()) == Some(true) && Instant::now() < limite {
         let un_rato = NSDate::dateWithTimeIntervalSinceNow(0.1);
@@ -38,6 +38,16 @@ pub fn ejecutar() {
         atender(&app);
     }
     app.run();
+}
+
+/// Deja que AppKit entregue la foto que ya haya llegado, sin sacar nada de la cola: si no hay foto y
+/// se atiende algo antes de que AppKit termine su arranque, en macOS 26 la ventana queda sin mouse
+/// ni teclado.
+fn asomarse(app: &NSApplication) {
+    let ya = NSDate::distantPast();
+    let modo = unsafe { NSDefaultRunLoopMode };
+    let nada = NSEventMask::empty();
+    app.nextEventMatchingMask_untilDate_inMode_dequeue(nada, Some(&ya), modo, false);
 }
 
 /// Atiende lo que ya haya llegado, sin esperar.

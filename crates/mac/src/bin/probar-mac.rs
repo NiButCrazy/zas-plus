@@ -154,9 +154,17 @@ mod mac {
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 
+            // Varias veces: que la ventana reciba el clic depende de en qué orden arranca macOS.
+            for vez in 1..=4 {
+                self.bienvenida(centro, vez)?;
+            }
+            Ok(())
+        }
+
+        fn bienvenida(&mut self, centro: (f64, f64), vez: u32) -> Result<(), String> {
             self.lanzar(None)?;
             std::thread::sleep(Duration::from_millis(1500));
-            self.capturar("sin foto: la bienvenida");
+            self.capturar(&format!("sin foto {vez}: la bienvenida"));
             let antes = self.pantalla.fila()?;
             self.clic(centro);
             // La primera vez, macOS puede tardar varios segundos en traer el diálogo.
@@ -168,7 +176,7 @@ mod mac {
             std::thread::sleep(Duration::from_millis(700));
             let aparecio = tardo < Duration::from_secs(12);
             self.anotar(
-                "clic: elegir una imagen",
+                &format!("clic {vez}: elegir una imagen"),
                 aparecio,
                 &format!("a los {} ms", tardo.as_millis()),
             );
@@ -179,6 +187,7 @@ mod mac {
                 .arg("-f")
                 .arg(format!("{}/Contents/MacOS/", self.app))
                 .status();
+            std::thread::sleep(Duration::from_millis(700));
             Ok(())
         }
 

@@ -38,7 +38,11 @@ jobs:
           ZAS_FOTOS="$PWD/muestras/12.heic" cargo test --release -q -p zas-mac -- --ignored --nocapture
   # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
   usar:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -47,7 +51,7 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: macos-26-medir-${{ hashFiles('Cargo.lock') }}
+          key: ${{ matrix.mac }}-medir-${{ hashFiles('Cargo.lock') }}
       - run: tools/mac/empaquetar.sh
       - name: Fotos de prueba
         run: |
@@ -58,7 +62,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: usar
+          name: usar-${{ matrix.mac }}
           path: usar/
           retention-days: 7
   medir:
