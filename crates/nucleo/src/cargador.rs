@@ -203,13 +203,25 @@ impl Cargador {
         e.listas.get(ruta).filter(|l| l.destino.giro == giro).map(|l| l.resultado.clone())
     }
 
-    /// Suelta la foto si el archivo cambió desde que se leyó. `true` si hubo que soltarla.
-    ///
-    /// No sirve para la primera de un `Cargador` con adelanto: esa se lee sin mirar nada más.
+    /// Solo después de presentar la primera foto con adelanto. Si la fecha admite un
+    /// cambio desde que arrancó el visor, queda sin validar hasta la próxima apertura.
+    pub fn registrar_adelanto(&self, ruta: &Path, foto: &Arc<Foto>, inicio: SystemTime) {
+        let Some(h) = huella(ruta).filter(|(fecha, _)| *fecha < inicio) else { return };
+        // Mientras se consultaba el disco pudo llegar otra versión de la misma ruta.
+        let mut e = self.0.estado();
+        if let Some(l) = e.listas.get_mut(ruta)
+            && l.huella.is_none()
+            && l.resultado.as_ref().is_ok_and(|f| Arc::ptr_eq(f, foto))
+        {
+            l.huella = Some(h);
+        }
+    }
+
+    /// Suelta la foto si cambió o no se pudo comprobar. `true` si hubo que soltarla.
     pub fn revalidar(&self, ruta: &Path) -> bool {
         let ahora = huella(ruta);
         let mut e = self.0.estado();
-        let cambio = e.listas.get(ruta).is_some_and(|l| l.huella != ahora);
+        let cambio = e.listas.get(ruta).is_some_and(|l| l.huella.is_none() || l.huella != ahora);
         if cambio {
             e.listas.remove(ruta);
         }
@@ -382,6 +394,71 @@ mod pruebas {
         pedir();
         esperar();
         assert!(matches!(ancho(&rutas[0]), Some(Err(Error::NoEsta))));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reabrir_con_adelanto_conserva_las_intactas_y_renueva_solo_la_editada() {
+        let (dir, rutas) = carpeta("reabrir", 2, 64);
+        let (primera, vecina) = (&rutas[0], &rutas[1]);
+        let (tx, rx) = mpsc::channel();
+        let c = Cargador::con_adelanto(move || _ = tx.send(()), |_| {});
+        let esperar = || rx.recv_timeout(Duration::from_secs(10)).expect("no llegó el aviso");
+        let foto = |ruta: &Path| c.obtener(ruta).unwrap().unwrap();
+        let pedir = || c.pedir(rutas.clone(), (128, 128), [0; 3], 0);
+        let inicio = huella(primera).unwrap().0 + Duration::from_secs(10);
+
+        pedir();
+        esperar();
+        let a = foto(primera);
+        assert!(c.0.estado().listas[primera].huella.is_none());
+        c.registrar_adelanto(primera, &a, inicio);
+        c.adelantar_vecinas();
+        esperar();
+        let b = foto(vecina);
+        for (ruta, antes) in [(primera, &a), (vecina, &b)] {
+            assert!(!c.revalidar(ruta));
+            assert!(Arc::ptr_eq(antes, &foto(ruta)));
+        }
+
+        // Cambia el tamaño del archivo, pero conserva la fecha.
+        let fecha = huella(primera).unwrap().0;
+        image::RgbImage::new(20, 10).save(primera).unwrap();
+        std::fs::File::options().write(true).open(primera).unwrap().set_modified(fecha).unwrap();
+        assert!(c.revalidar(primera));
+        pedir();
+        esperar();
+        let nueva = foto(primera);
+        assert_eq!(nueva.original, (20, 10));
+        assert!(Arc::ptr_eq(&b, &foto(vecina)));
+
+        // Basta con que cambie la fecha de la vecina, sin variar su longitud.
+        let otra = huella(vecina).unwrap().0 + Duration::from_secs(10);
+        std::fs::File::options().write(true).open(vecina).unwrap().set_modified(otra).unwrap();
+        assert!(c.revalidar(vecina));
+        c.pedir(vec![vecina.clone(), primera.clone()], (128, 128), [0; 3], 0);
+        esperar();
+        assert!(!Arc::ptr_eq(&b, &foto(vecina)));
+        assert!(Arc::ptr_eq(&nueva, &foto(primera)));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn una_edicion_antes_de_registrar_el_adelanto_no_valida_la_foto_anterior() {
+        let (dir, rutas) = carpeta("entre-lectura-y-huella", 1, 64);
+        let ruta = &rutas[0];
+        let (tx, rx) = mpsc::channel();
+        let c = Cargador::con_adelanto(move || _ = tx.send(()), |_| {});
+        let inicio = huella(ruta).unwrap().0;
+        c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let foto = c.obtener(ruta).unwrap().unwrap();
+        image::RgbImage::new(32, 16).save(ruta).unwrap();
+        c.registrar_adelanto(ruta, &foto, inicio);
+        assert!(c.revalidar(ruta));
+        c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(c.obtener(ruta).unwrap().unwrap().original, (32, 16));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -9,6 +9,7 @@ public static class W {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out R r);
   [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetLastActivePopup(IntPtr h);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int i);
@@ -95,6 +96,47 @@ Exige ("$ext" -eq 'ON') "no deja que otros programas se carguen adentro: $ext"
 Exige (Cerca (Punto $x $my) 0x16 0x18 0x1D) 'fondo opaco'
 Exige (Cerca (Punto $mx $my) 255 0 0) 'la foto se ve'
 Cierra
+
+# --- Ctrl+O con una foto en caché. El centro de 400 px permite distinguir el zoom del ajuste.
+function GuardaCentro($ruta, $pincel) {
+  $b = New-Object Drawing.Bitmap 2400, 2400
+  $g = [Drawing.Graphics]::FromImage($b); $g.Clear([Drawing.Color]::Black)
+  $g.FillRectangle($pincel, 1000, 1000, 400, 400); $g.Dispose()
+  $b.Save($ruta, [Drawing.Imaging.ImageFormat]::Png); $b.Dispose()
+}
+function Reabre($ruta) {
+  [Windows.Forms.SendKeys]::SendWait('^o')
+  foreach ($i in 1..100) {
+    $dialogo = [W]::GetLastActivePopup($h)
+    if ($dialogo -ne $h -and [W]::IsWindowVisible($dialogo)) { break }
+    Start-Sleep -Milliseconds 50
+  }
+  if ($dialogo -eq $h -or -not [W]::IsWindowVisible($dialogo)) { throw 'Ctrl+O no abrió el diálogo' }
+  Start-Sleep -Milliseconds 500
+  [Windows.Forms.SendKeys]::SendWait("$ruta{ENTER}")
+  foreach ($i in 1..100) {
+    if (-not [W]::IsWindowVisible($dialogo)) { break }
+    Start-Sleep -Milliseconds 50
+  }
+  if ([W]::IsWindowVisible($dialogo)) { throw "No se pudo elegir $ruta" }
+  Start-Sleep -Milliseconds 1000
+}
+New-Item -ItemType Directory -Force C:\fotos\reabrir | Out-Null
+$a = 'C:\fotos\reabrir\a.png'; $vecina = 'C:\fotos\reabrir\b.png'
+GuardaCentro $a ([Drawing.Brushes]::Red); GuardaCentro $vecina ([Drawing.Brushes]::Blue)
+Start-Process $zas -ArgumentList $a
+$h = Espera; Start-Sleep -Milliseconds 1800
+Tecla 0x31
+Exige (Cerca (Punto ($mx + 170) $my) 255 0 0) 'primera a escala real'
+Reabre $a
+Exige (Cerca (Punto ($mx + 170) $my) 255 0 0) 'sin cambios conserva el zoom'
+GuardaCentro $a ([Drawing.Brushes]::Lime); Reabre $a
+Exige (Cerca (Punto ($mx + 170) $my) 0 255 0) 'Ctrl+O renueva también la escala real'
+Tecla 0x30
+Exige (Cerca (Punto $mx $my) 0 255 0) 'la foto ajustada también se renovó'
+GuardaCentro $vecina ([Drawing.Brushes]::Yellow); Reabre $vecina
+Exige (Cerca (Punto $mx $my) 255 255 0) 'Ctrl+O renueva la vecina ya cargada'
+Foto 1-reabierta; Cierra
 
 # --- Traslúcido
 Pref Transparencia 60; Pref ColorFondo 0

@@ -4,6 +4,7 @@ use crate::adelanto;
 use std::io::Write;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{Duration, SystemTime};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::SystemInformation::GetSystemTimePreciseAsFileTime;
@@ -22,14 +23,29 @@ pub fn marcar(etapa: &'static str) {
     MARCAS.lock().unwrap().push((etapa, reloj()));
 }
 
+fn creacion() -> Option<FILETIME> {
+    let [mut creado, mut x, mut y, mut z] = [FILETIME::default(); 4];
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut creado, &mut x, &mut y, &mut z) }.ok()?;
+    Some(creado)
+}
+
+fn entero(f: FILETIME) -> i64 {
+    ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64
+}
+
+/// FILETIME cuenta décimas de microsegundo desde 1601. Ante un error, no confiar en la huella.
+pub fn inicio() -> Option<SystemTime> {
+    const EPOCA_UNIX: i64 = 116_444_736_000_000_000;
+    let micros = u64::try_from(entero(creacion()?) - EPOCA_UNIX).ok()? / 10;
+    Some(SystemTime::UNIX_EPOCH + Duration::from_micros(micros))
+}
+
 /// Agrega una fila: marcas en ms desde que Windows creó el proceso y duración de cada etapa.
 pub fn anotar(archivo: &Path, pintor: &str, etapas: Option<Etapas>) -> std::io::Result<()> {
     let mut por_segundo = 0;
     let desde_creacion = unsafe {
         _ = QueryPerformanceFrequency(&mut por_segundo);
-        let [mut creado, mut x, mut y, mut z] = [FILETIME::default(); 4];
-        _ = GetProcessTimes(GetCurrentProcess(), &mut creado, &mut x, &mut y, &mut z);
-        let entero = |f: FILETIME| ((f.dwHighDateTime as i64) << 32) | f.dwLowDateTime as i64;
+        let creado = creacion().unwrap_or_default();
         entero(GetSystemTimePreciseAsFileTime()) - entero(creado)
     };
     let ahora = reloj();
