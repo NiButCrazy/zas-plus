@@ -14,7 +14,9 @@ use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
-use windows::core::{BOOL, Error, GUID, HRESULT, Interface, PCSTR, PCWSTR, PWSTR, Result, s, w};
+use windows::core::{
+    BOOL, Error, GUID, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, PWSTR, Result, s, w,
+};
 
 pub type Funcion = unsafe extern "system" fn() -> isize;
 
@@ -24,6 +26,19 @@ pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
         let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         GetProcAddress(dll, nombre).ok_or_else(Error::from_thread)
     }
+}
+
+pub fn abrir_en_navegador(hwnd: HWND, direccion: &str) -> Result<()> {
+    type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
+    const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
+    let nada = PCWSTR::null();
+    let resultado = unsafe {
+        let f: F = std::mem::transmute(funcion(w!("shell32.dll"), s!("ShellExecuteW"))?);
+        let direccion = HSTRING::from(direccion);
+        f(hwnd, w!("open"), PCWSTR(direccion.as_ptr()), nada, nada, MOSTRAR)
+    };
+    // Hasta 32 es un error; desde ahí, solo significa que salió bien.
+    if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }
 }
 
 pub fn dispositivo_d3d(tipo: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {
