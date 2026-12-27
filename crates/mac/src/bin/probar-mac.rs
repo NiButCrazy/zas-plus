@@ -182,8 +182,7 @@ mod mac {
         }
 
         fn bienvenida(&mut self, centro: (f64, f64), vez: u32) -> Result<(), String> {
-            self.lanzar(None)?;
-            std::thread::sleep(Duration::from_millis(1500));
+            self.abrir_sin_foto()?;
             self.capturar(&format!("sin foto {vez}: la bienvenida"));
             let antes = self.pantalla.fila()?;
             self.clic(centro);
@@ -213,8 +212,7 @@ mod mac {
 
         /// Suelta una foto sobre la bienvenida y otra sobre la foto que quedó.
         fn soltar(&mut self, centro: (f64, f64), una: f64, otra: f64) -> Result<(), String> {
-            self.lanzar(None)?;
-            std::thread::sleep(Duration::from_millis(1500));
+            self.abrir_sin_foto()?;
             for (foto, que, tope) in [
                 ("zas-12mp.jpg", "soltar una foto en la bienvenida", una),
                 ("zas-24mp.jpg", "soltar otra encima", otra),
@@ -283,13 +281,45 @@ mod mac {
         }
 
         fn abrir(&self, foto: &str) -> Result<(), String> {
-            self.lanzar(Some(self.fotos.join(foto)))
+            self.lanzar(Some(self.fotos.join(foto)), None)
         }
 
-        fn lanzar(&self, foto: Option<PathBuf>) -> Result<(), String> {
-            let r =
-                Command::new("open").args(&self.arq).arg("-a").arg(&self.app).args(foto).status();
+        fn lanzar(
+            &self,
+            foto: Option<PathBuf>,
+            tiempos: Option<&std::path::Path>,
+        ) -> Result<(), String> {
+            let mut orden = Command::new("open");
+            orden.args(&self.arq).arg("-a").arg(&self.app).args(foto);
+            if let Some(ruta) = tiempos {
+                orden.args(["--args", "-ZasTiempos"]).arg(ruta);
+            }
+            let r = orden.status();
             r.map_err(|e| e.to_string())?.success().then_some(()).ok_or("open falló".into())
+        }
+
+        /// En el primer arranque con Rosetta, open puede volver varios segundos antes de la ventana.
+        fn abrir_sin_foto(&self) -> Result<(), String> {
+            let marca = self.salida.join("bienvenida.txt");
+            if let Err(e) = std::fs::remove_file(&marca)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                return Err(e.to_string());
+            }
+            self.lanzar(None, Some(&marca))?;
+            let inicio = Instant::now();
+            while !std::fs::read_to_string(&marca)
+                .is_ok_and(|s| s.lines().any(|l| l.starts_with("entregada ")))
+            {
+                if inicio.elapsed() >= Duration::from_secs(12) {
+                    self.investigar();
+                    return Err("Zas no entregó la bienvenida".into());
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            // Dejar que termine la animación antes de comparar la pantalla.
+            std::thread::sleep(Duration::from_millis(1500));
+            Ok(())
         }
 
         /// Espera a que el magenta ocupe `parte` del ancho, con un 3 % de tolerancia.
