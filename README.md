@@ -9,9 +9,9 @@
 
 A simple image viewer for Windows with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 1.3.1 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.1/Instalar-Zas-1.3.1.exe)**
+**[⬇ Download Zas 1.3.2 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Instalar-Zas-1.3.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.3.1/Zas-portable-1.3.1.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Zas-portable-1.3.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -158,13 +158,14 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
 - **Your background:** pick its color and how much of the desktop shows through.
 - **Opening effect (optional):** the photo grows from the spot you double-clicked, animated by Windows at your monitor's refresh rate.
+- **Your version at hand:** the last line of the right-click menu shows it, and opens a page in your browser that says whether there is a newer one. Zas itself never goes online.
 - **Small:** a program of about 2 MB with a 1 MB installer.
 
 ![Zas showing a photo in full screen, with its name and position in the folder](docs/img/galeria.jpg)
 
 ## Status
 
-**Stable:** version 1.3.1. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
+**Stable:** version 1.3.2. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -172,11 +173,11 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-1.3.1.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.3.2.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.3.1.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.3.2.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### HEIC and AVIF
 
@@ -231,7 +232,7 @@ The defaults are the fastest combination. Transparency and the opening effect ad
 
 ## How we test it
 
-Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.3.1:
+Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.3.2:
 
 | Test | What it checks | Result |
 |---|---|---|
@@ -240,7 +241,7 @@ Being fast is worth nothing if a photo looks wrong or a damaged file closes the 
 | Parallel JPEG | Every strip and every progressive pass decoded on several cores, against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |
-| Speed | 1.3.1 against 1.3.0, on GitHub virtual machines, from launch to photo on screen | With the opening effect, the photo starts to appear 10 % sooner. Without it, it takes about the same |
+| Speed | 1.3.2 against 1.3.1, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
 
 The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
 
