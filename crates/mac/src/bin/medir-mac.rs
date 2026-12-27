@@ -149,7 +149,41 @@ mod mac {
             let captura = salida.join(format!("{nombre}-{}-{corrida}.png", corto(foto)));
             _ = Command::new("screencapture").arg("-x").arg(captura).status();
         }
+        if visto.is_none() {
+            // Distinguir «macOS no lo abrió» de «se cayó al arrancar».
+            println!("  ¿figura abierto? {}", figura(app));
+            informes(&salida.join("informes"));
+        } else if !figura(app) {
+            println!("  ojo: a la vista, pero no figura abierto");
+        }
         _ = Command::new("pkill").arg("-f").arg(format!("{app}/Contents/MacOS/")).status();
+        // Mientras macOS lo dé por abierto, el próximo pedido iría a parar al que se está cerrando.
+        let cierre = Instant::now();
+        while figura(app) {
+            if cierre.elapsed() > Duration::from_secs(5) {
+                return Err(format!("{nombre} sigue abierto"));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
         Ok(visto)
+    }
+
+    /// Si macOS tiene al programa en su lista de abiertos.
+    fn figura(app: &str) -> bool {
+        let lista = Command::new("lsappinfo").arg("list").output();
+        lista.is_ok_and(|l| String::from_utf8_lossy(&l.stdout).contains(&format!("\"{app}\"")))
+    }
+
+    /// Guarda los informes de cierres inesperados que haya dejado macOS.
+    fn informes(destino: &Path) {
+        let casa = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+        let Ok(carpeta) = std::fs::read_dir(casa.join("Library/Logs/DiagnosticReports")) else {
+            return;
+        };
+        _ = std::fs::create_dir_all(destino);
+        for f in carpeta.flatten() {
+            println!("  informe: {}", f.file_name().to_string_lossy());
+            _ = std::fs::copy(f.path(), destino.join(f.file_name()));
+        }
     }
 }
