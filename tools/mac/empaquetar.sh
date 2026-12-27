@@ -27,7 +27,17 @@ fi
 codesign --force --sign - "$app"
 [[ "${1:-}" == --repartir ]] || exit 0
 
-lipo -archs "$app/Contents/MacOS/Zas"
+# El mínimo del plist también tiene que valer para las dos mitades del ejecutable.
+ejecutable="$app/Contents/MacOS/Zas"
+minimo=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
+lipo "$ejecutable" -verify_arch x86_64 arm64
+for arq in x86_64 arm64; do
+  version_minima=$(vtool -arch "$arq" -show-build "$ejecutable" | awk '$1 == "minos" {print $2}')
+  if [[ "$version_minima" != "$minimo" && "$version_minima" != "$minimo.0" ]]; then
+    echo "Zas para $arq pide macOS ${version_minima:-desconocido} y el plist declara $minimo" >&2
+    exit 1
+  fi
+done
 disco=$(mktemp -d)
 cp -R "$app" "$disco/"
 ln -s /Applications "$disco/Applications"
