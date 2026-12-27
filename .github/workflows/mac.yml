@@ -43,13 +43,9 @@ jobs:
           echo 'import VideoToolbox; print("HEVC por hardware:", VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))' >/tmp/h.swift
           swift /tmp/h.swift
           ZAS_FOTOS="$PWD/muestras/12.heic" cargo test --release -q -p zas-mac -- --ignored --nocapture
-  # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
-  usar:
-    strategy:
-      fail-fast: false
-      matrix:
-        mac: [macos-26, macos-15]
-    runs-on: ${{ matrix.mac }}
+  # Un solo dmg: el que se prueba en cada macOS es el mismo que se publica.
+  armar:
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -58,9 +54,47 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ matrix.mac }}-repartir-${{ hashFiles('Cargo.lock') }}
+          key: macos-15-repartir-${{ hashFiles('Cargo.lock') }}
       - run: brew list nasm >/dev/null 2>&1 || brew install --quiet nasm
       - run: tools/mac/empaquetar.sh --repartir
+      - name: Fotos de prueba
+        run: |
+          cargo run --release -q -p medidor -- muestras
+          mkdir -p muestras/heic
+          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
+          shasum -a 256 dist/*.dmg
+          # Subirlo en un tar conserva los permisos.
+          tar -cf probar.tar muestras target/release/probar-mac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dmg
+          path: dist/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: para-probar
+          path: probar.tar
+          if-no-files-found: error
+          retention-days: 1
+  # Con teclado y mouse de verdad: galería, zoom, giro y ventana.
+  usar:
+    needs: armar
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dmg
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: para-probar
+      - run: tar -xf probar.tar && shasum -a 256 dist/*.dmg
       # Desde acá se usa la app que sale del dmg, que es la que baja la gente.
       - name: El dmg
         run: |
@@ -71,11 +105,6 @@ jobs:
           [ "$(lipo -archs instalada/Zas.app/Contents/MacOS/Zas)" = "x86_64 arm64" ]
           vtool -show-build instalada/Zas.app/Contents/MacOS/Zas | grep -E 'architecture|minos|version'
           ls -la instalada/Zas.app/Contents/Resources instalada/Zas.app/Contents/MacOS
-      - name: Fotos de prueba
-        run: |
-          cargo run --release -q -p medidor -- muestras
-          mkdir -p muestras/heic
-          for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
       - run: target/release/probar-mac instalada/Zas.app muestras usar
       - name: La parte para Intel, con Rosetta
         if: matrix.mac == 'macos-15'
@@ -101,9 +130,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: usar-${{ matrix.mac }}
-          path: |
-            usar/
-            dist/*.dmg
+          path: usar/
           retention-days: 7
   medir:
     strategy:
