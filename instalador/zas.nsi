@@ -167,6 +167,8 @@ Section "Zas" S_ZAS
 
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayName" "Zas"
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${DESINSTALAR}" "Publisher" "Centeran"
+  WriteRegStr HKCU "${DESINSTALAR}" "URLInfoAbout" "https://zas.centeran.com/"
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayIcon" "$INSTDIR\zas.exe,0"
   WriteRegStr HKCU "${DESINSTALAR}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${DESINSTALAR}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
