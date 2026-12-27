@@ -4,11 +4,23 @@ INSTALAR
 Arrastrá Zas a la carpeta Applications (Aplicaciones).
 
 LA PRIMERA VEZ
-Zas todavía no tiene la firma de Apple, así que macOS no lo abre de entrada:
-1. Abrí Zas desde Aplicaciones. Va a aparecer un aviso: elegí «Listo», no «Trasladar a la papelera».
-2. Entrá a Ajustes del Sistema > Privacidad y seguridad y bajá hasta el final.
-3. Donde dice que se bloqueó Zas, elegí «Abrir de todos modos» y confirmá.
-Es una sola vez. En macOS 14 o anterior alcanza con clic derecho sobre Zas > Abrir.
+Esta beta tiene firma local. Apple no verificó al desarrollador ni notarizó la app.
+Seguí estos pasos solo si confiás en el origen de la descarga. Si macOS indica
+que la app está dañada o contiene software malicioso, no la abras.
+
+macOS 12, 13 y 14
+En el Finder, entrá a Aplicaciones. Mantené pulsada la tecla Control, hacé clic
+en Zas, elegí «Abrir» y volvé a pulsar «Abrir» en el aviso.
+
+macOS 15 y 26
+1. Abrí Zas desde Aplicaciones. Si macOS no puede verificar la app, cerrá el aviso.
+2. Entrá a Ajustes del Sistema > Privacidad y seguridad. Bajá hasta Seguridad.
+3. Buscá el aviso de Zas y elegí «Abrir de todos modos». Confirmá la apertura
+   y, si te lo pide, ingresá tu contraseña de inicio de sesión.
+   El botón aparece durante alrededor de una hora después del intento.
+   Si pasó más tiempo, volvé a intentar abrir Zas antes de buscarlo.
+
+En una Mac administrada, la organización puede impedir esta excepción.
 
 QUE LAS FOTOS SE ABRAN CON ZAS
 En el Finder: clic en una foto, Archivo > Obtener información, «Abrir con»: Zas,
@@ -33,11 +45,23 @@ INSTALL
 Drag Zas onto the Applications folder.
 
 THE FIRST TIME
-Zas is not signed with Apple yet, so macOS won't open it right away:
-1. Open Zas from Applications. A warning appears: choose "Done", not "Move to Trash".
-2. Go to System Settings > Privacy & Security and scroll to the bottom.
-3. Where it says Zas was blocked, choose "Open Anyway" and confirm.
-You only do this once. On macOS 14 or earlier, right-click Zas > Open is enough.
+This beta is signed locally. It has no Developer ID signature or Apple notarization.
+Only continue if you trust the download source. If macOS says the app is damaged
+or contains malware, do not open it.
+
+macOS 12, 13 and 14
+In Finder, go to Applications. Control-click Zas, choose Open from the menu,
+then click Open again in the dialog.
+
+macOS 15 and 26
+1. Open Zas from Applications. If macOS cannot verify the app, dismiss the alert.
+2. Go to System Settings > Privacy & Security. Scroll down to Security.
+3. Find the message about Zas and choose Open Anyway. Confirm that you want to
+   open the app and enter your login password if prompted.
+   The button is available for about an hour after the attempt.
+   If more time has passed, try opening Zas again before looking for it.
+
+On a managed Mac, your organization may prevent this exception.
 
 TO OPEN YOUR PHOTOS WITH ZAS
 In Finder: click a photo, File > Get Info, "Open with": Zas, then "Change All...".
