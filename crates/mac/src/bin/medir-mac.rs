@@ -30,7 +30,7 @@ mod mac {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
     use std::process::Command;
-    use std::time::{Duration, Instant};
+    use std::time::{Duration, Instant, SystemTime};
 
     const LIMITE: Duration = Duration::from_secs(20);
     /// Parte del ancho que tiene que ser magenta para dar la foto por visible.
@@ -133,6 +133,7 @@ mod mac {
         let fotos = NSArray::from_retained_slice(&[url(&foto.to_string_lossy())]);
         let app_url = url(app);
 
+        let desde = SystemTime::now();
         let inicio = Instant::now();
         NSWorkspace::sharedWorkspace()
             .openURLs_withApplicationAtURL_configuration_completionHandler(
@@ -152,7 +153,7 @@ mod mac {
         if visto.is_none() {
             // Distinguir «macOS no lo abrió» de «se cayó al arrancar».
             println!("  ¿figura abierto? {}", figura(app));
-            informes(&salida.join("informes"));
+            informes(&salida.join("informes"), desde);
         } else if !figura(app) {
             println!("  ojo: a la vista, pero no figura abierto");
         }
@@ -175,14 +176,27 @@ mod mac {
     }
 
     /// Guarda los informes de cierres inesperados que haya dejado macOS.
-    fn informes(destino: &Path) {
-        let casa = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    fn informes(destino: &Path, desde: SystemTime) {
+        let Some(casa) = std::env::var_os("HOME").map(PathBuf::from) else { return };
         let Ok(carpeta) = std::fs::read_dir(casa.join("Library/Logs/DiagnosticReports")) else {
             return;
         };
         _ = std::fs::create_dir_all(destino);
         for f in carpeta.flatten() {
-            println!("  informe: {}", f.file_name().to_string_lossy());
+            // GitHub publica esta carpeta. Dejar afuera informes ajenos y de otras corridas.
+            let nombre = f.file_name();
+            let nombre = nombre.to_string_lossy();
+            let Some(("Zas" | "Preview", fecha)) = nombre.split_once(['-', '_']) else { continue };
+            if !fecha.starts_with(|c: char| c.is_ascii_digit())
+                || !f.file_type().is_ok_and(|t| t.is_file())
+            {
+                continue;
+            }
+            let Ok(modificado) = f.metadata().and_then(|m| m.modified()) else { continue };
+            if modificado < desde {
+                continue;
+            }
+            println!("  informe: {nombre}");
             _ = std::fs::copy(f.path(), destino.join(f.file_name()));
         }
     }
