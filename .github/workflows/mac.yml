@@ -81,6 +81,21 @@ jobs:
         if: matrix.mac == 'macos-15'
         run: |
           arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
+          # La última escena dejó el visor en ventana y abrió Safari en esta Mac de CI.
+          # Si siguen vivos, open puede reutilizar Zas y la prueba del navegador ya da por buena la apertura.
+          for proceso in Zas Safari; do
+            if pgrep -x "$proceso" >/dev/null; then
+              pkill -x "$proceso" || true
+              for intento in {1..50}; do
+                pgrep -x "$proceso" >/dev/null || break
+                sleep 0.1
+              done
+              if pgrep -x "$proceso" >/dev/null; then
+                echo "Sigue abierto $proceso antes de la prueba con Rosetta" >&2
+                exit 1
+              fi
+            fi
+          done
           ZAS_ARQ=x86_64 target/release/probar-mac instalada/Zas.app muestras usar/intel
       - if: always()
         uses: actions/upload-artifact@v4
