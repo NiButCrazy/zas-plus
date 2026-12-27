@@ -60,7 +60,12 @@ pub struct Inicial {
 
 impl Inicial {
     pub fn elegir(hilo: MainThreadMarker) -> Self {
-        let pantalla = NSScreen::mainScreen(hilo).expect("no hay ninguna pantalla");
+        let pantallas = NSScreen::screens(hilo);
+        let Some(pantalla) = NSScreen::mainScreen(hilo).or_else(|| pantallas.firstObject()) else {
+            // Sin ninguna pantalla conectada. La ventana se acomoda sola cuando aparezca una.
+            let marco = NSRect::new(NSPoint::new(100.0, 100.0), NSSize::new(960.0, 640.0));
+            return Self { estilo: con_barra(), marco, interior: (960, 640), densidad: 1.0 };
+        };
         let (estilo, marco) = if preferencias::abrir_en_ventana() {
             (con_barra(), lugar_en(hilo, &pantalla))
         } else {

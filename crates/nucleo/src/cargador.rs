@@ -5,6 +5,7 @@ use crate::{Error, Foto, Parte, Paso, nucleos};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::SystemTime;
 
 pub type Resultado = Result<Arc<Foto>, Error>;
 type Tamano = (usize, usize);
@@ -16,6 +17,20 @@ struct Destino {
     fondo: [u8; 3],
     /// En cuartos de vuelta.
     giro: u8,
+}
+
+/// Cuándo se modificó el archivo y cuánto mide: si cambia, es otra foto con el mismo nombre.
+type Huella = Option<(SystemTime, u64)>;
+
+fn huella(ruta: &Path) -> Huella {
+    let m = std::fs::metadata(ruta).ok()?;
+    Some((m.modified().ok()?, m.len()))
+}
+
+struct Lista {
+    destino: Destino,
+    huella: Huella,
+    resultado: Resultado,
 }
 
 /// Lo que pueden ocupar entre todas las fotos que se están abriendo. Las vecinas esperan a que haya
@@ -35,7 +50,7 @@ struct Estado {
     /// El giro es solo de la que se está mirando.
     destino: Destino,
     en_curso: HashSet<PathBuf>,
-    listas: HashMap<PathBuf, (Destino, Resultado)>,
+    listas: HashMap<PathBuf, Lista>,
     /// La memoria de cada foto que se está abriendo.
     reservas: HashMap<u64, Reserva>,
     ultima_reserva: u64,
@@ -60,7 +75,7 @@ impl Estado {
             .take(cuantas)
             .find(|p| {
                 !self.en_curso.contains(*p)
-                    && self.listas.get(*p).is_none_or(|l| l.0 != self.destino(p))
+                    && self.listas.get(*p).is_none_or(|l| l.destino != self.destino(p))
             })
             .cloned()
     }
@@ -185,7 +200,20 @@ impl Cargador {
     pub fn obtener(&self, ruta: &Path) -> Option<Resultado> {
         let e = self.0.estado();
         let giro = e.destino(ruta).giro;
-        e.listas.get(ruta).filter(|l| l.0.giro == giro).map(|l| l.1.clone())
+        e.listas.get(ruta).filter(|l| l.destino.giro == giro).map(|l| l.resultado.clone())
+    }
+
+    /// Suelta la foto si el archivo cambió desde que se leyó. `true` si hubo que soltarla.
+    ///
+    /// No sirve para la primera de un `Cargador` con adelanto: esa se lee sin mirar nada más.
+    pub fn revalidar(&self, ruta: &Path) -> bool {
+        let ahora = huella(ruta);
+        let mut e = self.0.estado();
+        let cambio = e.listas.get(ruta).is_some_and(|l| l.huella != ahora);
+        if cambio {
+            e.listas.remove(ruta);
+        }
+        cambio
     }
 
     /// Abre a escala real la foto que se está mirando, con el fondo y el giro del último `pedir`.
@@ -259,6 +287,8 @@ fn trabajar(c: &Compartido, cuantas: usize) {
             }
             c.permitir(id, paso, sirve, urgente)
         };
+        // Antes de leerla: si cambia en el medio, después se nota.
+        let huella = if adelanto.is_none() { huella(&ruta) } else { None };
         let r = abrir_con(&ruta, destino.tamano, destino.fondo, destino.giro, hilos, &permiso)
             .map(Arc::new);
         e = c.estado();
@@ -267,7 +297,7 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         c.trabajo.notify_all();
         // Pudo dejar de hacer falta mientras se decodificaba.
         if e.deseadas.contains(&ruta) && !matches!(r, Err(Error::Cancelada)) {
-            e.listas.insert(ruta, (destino, r));
+            e.listas.insert(ruta, Lista { destino, huella, resultado: r });
             drop(e);
             (c.avisar)();
             e = c.estado();
@@ -320,6 +350,38 @@ mod pruebas {
         c.pedir(vec![dir.join("falta.png")], (16, 16), [0; 3], 0);
         esperar(1);
         assert!(c.obtener(&dir.join("falta.png")).unwrap().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn revalidar_suelta_solo_la_que_cambio() {
+        let (dir, rutas) = carpeta("cambio", 2, 8);
+        let (tx, rx) = mpsc::channel();
+        let c = Cargador::nuevo(move || _ = tx.send(()));
+        c.adelantar_vecinas();
+        let esperar = || rx.recv_timeout(Duration::from_secs(10)).expect("no llegó el aviso");
+        let ancho = |r: &Path| c.obtener(r).map(|f| f.map(|f| f.mapa.ancho));
+        let pedir = || c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        image::RgbImage::new(64, 32).save(&rutas[0]).unwrap();
+        image::RgbImage::new(64, 32).save(&rutas[1]).unwrap();
+        pedir();
+        esperar();
+        esperar();
+        assert!(!c.revalidar(&rutas[0]) && !c.revalidar(&rutas[1]));
+
+        image::RgbImage::new(20, 10).save(&rutas[0]).unwrap();
+        assert!(c.revalidar(&rutas[0]) && !c.revalidar(&rutas[1]));
+        assert!(ancho(&rutas[0]).is_none());
+        pedir();
+        esperar();
+        assert_eq!(ancho(&rutas[0]).unwrap().unwrap(), 20);
+        assert_eq!(ancho(&rutas[1]).unwrap().unwrap(), 64);
+
+        std::fs::remove_file(&rutas[0]).unwrap();
+        assert!(c.revalidar(&rutas[0]));
+        pedir();
+        esperar();
+        assert!(matches!(ancho(&rutas[0]), Some(Err(Error::NoEsta))));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -189,6 +189,9 @@ fn abrir(app: &NSApplication, ruta: &NSString) {
         a.marcar("pedido");
         a.abrir(ruta.to_string().into());
     });
+    if let Some(v) = con_app(|a| a.ventana.clone()).filter(|v| v.isMiniaturized()) {
+        v.deminiaturize(None);
+    }
     #[allow(deprecated)] // La que la reemplaza existe recién desde macOS 14.
     app.activateIgnoringOtherApps(true);
 }

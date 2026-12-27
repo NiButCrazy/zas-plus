@@ -111,8 +111,13 @@ mod mac {
 
             self.abrir("zas-12mp.jpg")?;
             self.ver("abre a pantalla completa", de_4_3)?;
+            if !self.arq.is_empty() {
+                self.traducida();
+            }
             self.tecla(DERECHA);
             self.ver("derecha: la de 24 MP", de_3_2)?;
+            std::thread::sleep(Duration::from_millis(1500));
+            let nitida = self.pantalla.fila()?;
             self.tecla(IZQUIERDA);
             self.ver("izquierda: vuelve a la de 12", de_4_3)?;
             self.tecla(IZQUIERDA);
@@ -156,6 +161,7 @@ mod mac {
             self.ver_menos("derecha: también en ventana", de_3_2 * 0.8)?;
             self.tecla(F);
             self.ver("F: a pantalla completa", de_3_2)?;
+            self.igual("F: con todo el detalle", &nitida)?;
             self.tecla(INICIO);
             self.ver("Inicio: la vertical", vertical)?;
             self.clic((ancho * 0.04, centro.1));
@@ -165,11 +171,20 @@ mod mac {
             self.cerrada("Esc: se cierra")?;
 
             self.abrir("zas-24mp.jpg")?;
-            self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
+            let apaisada = self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
             self.abrir("zas-12mp.jpg")?;
             self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
             self.abrir("heic/zas-12mp-vertical.heic")?;
             self.ver("HEIC: la vertical, derecha", vertical_en_ventana)?;
+            // Otra foto con el mismo nombre, sin cerrar Zas.
+            let cambia = self.salida.join("cambia.jpg");
+            for (foto, que) in [("zas-24mp.jpg", "antes"), ("zas-12mp-vertical.jpg", "después")] {
+                std::fs::copy(self.fotos.join(foto), &cambia).map_err(|e| e.to_string())?;
+                self.lanzar(Some(cambia.clone()), None)?;
+                let parte = if que == "antes" { apaisada } else { vertical_en_ventana };
+                self.ver(&format!("el archivo cambió: {que}"), parte)?;
+            }
+            _ = std::fs::remove_file(cambia);
             self.tecla(ESC);
             self.cerrada("Esc: se cierra")?;
 
@@ -320,6 +335,35 @@ mod mac {
             // Dejar que termine la animación antes de comparar la pantalla.
             std::thread::sleep(Duration::from_millis(1500));
             Ok(())
+        }
+
+        /// Que esté corriendo la parte para Intel, y no la de Apple Silicon.
+        fn traducida(&mut self) {
+            const TRADUCIDO: u32 = 0x20000; // P_TRANSLATED, de sys/proc.h
+            let ps = Command::new("ps").args(["-axo", "flags=,comm="]).output();
+            let ps = ps.map(|s| String::from_utf8_lossy(&s.stdout).into_owned());
+            let programa = format!("{}/Contents/MacOS/Zas", self.app);
+            let linea = ps.unwrap_or_default();
+            let linea = linea.lines().find(|l| l.ends_with(&programa)).unwrap_or("no está");
+            let flags = linea.split_whitespace().next().unwrap_or_default();
+            let si = u32::from_str_radix(flags, 16).is_ok_and(|f| f & TRADUCIDO != 0);
+            self.anotar("corre la parte para Intel", si, linea.trim());
+        }
+
+        /// Espera a que la franja del medio sea la misma que `antes`, píxel por píxel.
+        fn igual(&mut self, que: &str, antes: &[u8]) -> Result<(), String> {
+            let inicio = Instant::now();
+            loop {
+                let ahora = self.pantalla.fila()?;
+                let suma: u64 = ahora.iter().zip(antes).map(|(a, b)| a.abs_diff(*b) as u64).sum();
+                let media = suma as f64 / antes.len() as f64;
+                let bien = ahora.len() == antes.len() && media < 0.5;
+                if bien || inicio.elapsed() > Duration::from_secs(8) {
+                    self.anotar(que, bien, &format!("diferencia media {media:.2} de 255"));
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
 
         /// Espera a que el magenta ocupe `parte` del ancho, con un 3 % de tolerancia.
