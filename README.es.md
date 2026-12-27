@@ -11,7 +11,7 @@ Un visor de imágenes sencillo para Windows, con una sola obsesión: que la foto
 
 **[⬇ Descargar Zas 1.3.2 para Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Instalar-Zas-1.3.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/es/)** · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Zas-portable-1.3.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/es/)** · [Para Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) · [Versión portable](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Zas-portable-1.3.2.zip) · [Todas las versiones](https://github.com/reiterstahl/zas/releases)
 
 [English](README.md) · **Español**
 
@@ -179,7 +179,13 @@ Necesita Windows 10 o posterior, de 64 bits.
 
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.3.2.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
-### HEIC y AVIF
+### Mac (beta)
+
+Para macOS 12 o posterior, con Apple Silicon o Intel. Descargá `Zas-1.3.2-mac.dmg` desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) y arrastrá Zas a Aplicaciones. La beta no tiene firma de Apple, así que macOS la bloquea la primera vez: el archivo `Leeme - Read me.txt`, dentro de la descarga, explica cómo abrirla.
+
+Se probó en macOS 15 y 26, en las máquinas de GitHub. Las opciones de fondo y el efecto de apertura están solo en Windows por ahora.
+
+### HEIC y AVIF en Windows
 
 Zas los abre con los decodificadores de Windows. Windows 11 suele traerlos; si falta alguno, Zas te dice cuál instalar desde Microsoft Store:
 
@@ -302,7 +308,8 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Pruebas con archivos al azar y con fotos de cámaras y celulares reales
 - [x] Segunda comparación, también en una laptop más modesta
 - [x] [Sitio web](https://zas.centeran.com/es/)
-- [ ] Versión para macOS
+- [x] [Primera beta para macOS](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta)
+- [ ] Versión estable para macOS
 
 ## Licencia
 

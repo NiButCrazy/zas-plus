@@ -11,7 +11,7 @@ A simple image viewer for Windows with one obsession: showing your photo *now*.
 
 **[⬇ Download Zas 1.3.2 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Instalar-Zas-1.3.2.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Zas-portable-1.3.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.3.2/Zas-portable-1.3.2.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -179,7 +179,13 @@ Requires 64-bit Windows 10 or later.
 
 The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.3.2.zip`: unzip it and drop a photo on `zas.exe`.
 
-### HEIC and AVIF
+### Mac (beta)
+
+For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.3.2-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
+
+It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are only on Windows for now.
+
+### HEIC and AVIF on Windows
 
 Zas opens these with the decoders built into Windows. Windows 11 usually includes them; if one is missing, Zas tells you which to install from the Microsoft Store:
 
@@ -304,7 +310,8 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] Tests with random files and with photos from real cameras and phones
 - [x] Second comparison, also on a more modest laptop
 - [x] [Website](https://zas.centeran.com/)
-- [ ] macOS version
+- [x] [First beta for macOS](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta)
+- [ ] Stable version for macOS
 
 ## License
 
