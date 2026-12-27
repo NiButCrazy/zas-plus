@@ -185,7 +185,7 @@ impl App {
                 !self.opciones.necesita_compositor() && ventana::mostrar_tapada(self.hwnd);
             marcar("tapada");
             adelanto::empezar(self.tapada.then_some((self.hwnd, self.tamano)));
-            self.abrir(foto);
+            self.abrir_ruta(foto);
             adelanto::estrenar();
         } else {
             adelanto::empezar(None);
@@ -194,7 +194,23 @@ impl App {
         }
     }
 
+    /// Pedido explícito desde el diálogo o al soltar un archivo, nunca en el arranque.
     pub fn abrir(&mut self, ruta: PathBuf) {
+        if self.galeria.is_some()
+            && self.cargador.revalidar(&ruta)
+            && let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == ruta)
+        {
+            // Se descartan también la textura a escala real y su pedido si seguía en curso.
+            m.completa = Completa::No;
+            if m.foto.animada {
+                self.mostrada = None;
+                self.animar();
+            }
+        }
+        self.abrir_ruta(ruta);
+    }
+
+    fn abrir_ruta(&mut self, ruta: PathBuf) {
         self.bienvenida = None;
         self.movimiento_pendiente = 0;
         self.carpeta_leida = false;
@@ -278,8 +294,9 @@ impl App {
         let Some(resultado) = self.cargador.obtener(ruta) else { return };
         match resultado {
             Ok(foto) => {
-                let misma =
-                    self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta && m.giro == self.giro);
+                let misma = self.mostrada.as_ref().is_some_and(|m| {
+                    m.ruta == ruta && m.giro == self.giro && m.foto.original == foto.original
+                });
                 if misma && self.mostrada.as_ref().is_some_and(|m| Arc::ptr_eq(&m.foto, &foto)) {
                     self.esperando = None;
                     // Pudo cancelarse mientras se miraba otra.
@@ -299,6 +316,10 @@ impl App {
                 self.mostrada =
                     Some(Mostrada { ruta, giro: self.giro, foto, textura: None, completa });
                 self.error = None;
+                if misma {
+                    // Si se reabrió ampliada, conservar el encuadre y renovar la escala real.
+                    self.completar();
+                }
             }
             Err(e) => {
                 self.error = Some((no_se_pudo_abrir(ruta, &e), e));
@@ -642,8 +663,8 @@ impl App {
     fn presentar(&mut self) {
         if self.visible {
             self.pintar();
-            if !self.terminar_medicion() && (self.mostrada.is_some() || self.error.is_some()) {
-                self.preparar_lo_demas();
+            if self.mostrada.is_some() || self.error.is_some() {
+                self.tras_presentar();
             }
             return;
         }
@@ -692,8 +713,22 @@ impl App {
             self.mostrar_ventana();
         }
         marcar("pintado");
-        if !self.terminar_medicion() {
-            self.preparar_lo_demas();
+        self.tras_presentar();
+    }
+
+    fn tras_presentar(&mut self) {
+        if self.terminar_medicion() {
+            return;
+        }
+        self.preparar_lo_demas();
+        // El temporizador puede preparar las vecinas antes de que termine una foto lenta.
+        // Esperar al dibujo de la foto, incluso si la ventana ya estaba visible.
+        if let Some(ruta) = self.opciones.foto.take()
+            && let Some(m) = &self.mostrada
+            && m.ruta == ruta
+            && let Some(inicio) = crate::tiempos::inicio()
+        {
+            self.cargador.registrar_adelanto(&ruta, &m.foto, inicio);
         }
     }
 
