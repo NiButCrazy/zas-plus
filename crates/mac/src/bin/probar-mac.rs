@@ -2,6 +2,8 @@
 //!
 //! `probar-mac Zas.app carpeta-con-las-muestras salida`
 //!
+//! Con `ZAS_ARQ=x86_64` usa la parte para Mac con Intel.
+//!
 //! Las fotos de prueba tienen un bloque magenta del 40 % del ancho en el centro: cuánto ocupa en la
 //! pantalla dice qué foto se ve y a qué tamaño.
 
@@ -58,6 +60,8 @@ mod mac {
 
     struct Prueba {
         app: String,
+        /// Lo que se le agrega a `open` para elegir el procesador.
+        arq: Vec<String>,
         fotos: PathBuf,
         salida: PathBuf,
         pantalla: Pantalla,
@@ -80,7 +84,9 @@ mod mac {
         };
         let entera = |p: &str| std::fs::canonicalize(p).map_err(|e| format!("{p}: {e}"));
         std::fs::create_dir_all(salida).map_err(|e| e.to_string())?;
+        let arq = std::env::var("ZAS_ARQ").map(|a| vec!["--arch".into(), a]).unwrap_or_default();
         let mut p = Prueba {
+            arq,
             app: entera(app)?.to_string_lossy().into_owned(),
             fotos: entera(fotos)?,
             salida: entera(salida)?,
@@ -281,7 +287,8 @@ mod mac {
         }
 
         fn lanzar(&self, foto: Option<PathBuf>) -> Result<(), String> {
-            let r = Command::new("open").arg("-a").arg(&self.app).args(foto).status();
+            let r =
+                Command::new("open").args(&self.arq).arg("-a").arg(&self.app).args(foto).status();
             r.map_err(|e| e.to_string())?.success().then_some(()).ok_or("open falló".into())
         }
 

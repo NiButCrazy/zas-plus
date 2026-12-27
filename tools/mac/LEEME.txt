@@ -1,0 +1,55 @@
+ZAS para Mac - beta (English below)
+
+INSTALAR
+Arrastrá Zas a la carpeta Applications (Aplicaciones).
+
+LA PRIMERA VEZ
+Zas todavía no tiene la firma de Apple, así que macOS no lo abre de entrada:
+1. Abrí Zas desde Aplicaciones. Va a aparecer un aviso: elegí «Listo», no «Trasladar a la papelera».
+2. Entrá a Ajustes del Sistema > Privacidad y seguridad y bajá hasta el final.
+3. Donde dice que se bloqueó Zas, elegí «Abrir de todos modos» y confirmá.
+Es una sola vez. En macOS 14 o anterior alcanza con clic derecho sobre Zas > Abrir.
+
+QUE LAS FOTOS SE ABRAN CON ZAS
+En el Finder: clic en una foto, Archivo > Obtener información, «Abrir con»: Zas,
+y después «Cambiar todo...». Se repite con cada tipo de foto (JPEG, HEIC, PNG).
+
+  Flechas            siguiente / anterior
+  Rueda, + y -       zoom
+  Doble clic         tamaño real / ajustar
+  R                  girar la foto (el archivo no cambia)
+  F                  pantalla completa / ventana
+  Clic derecho       opciones
+  Esc                cerrar
+
+Funciona en macOS 12 o más nuevo, con Apple Silicon o Intel. No se conecta a Internet.
+Si algo falla: https://github.com/reiterstahl/zas/issues
+
+--------------------------------------------------------------------
+
+ZAS for Mac - beta
+
+INSTALL
+Drag Zas onto the Applications folder.
+
+THE FIRST TIME
+Zas is not signed with Apple yet, so macOS won't open it right away:
+1. Open Zas from Applications. A warning appears: choose "Done", not "Move to Trash".
+2. Go to System Settings > Privacy & Security and scroll to the bottom.
+3. Where it says Zas was blocked, choose "Open Anyway" and confirm.
+You only do this once. On macOS 14 or earlier, right-click Zas > Open is enough.
+
+TO OPEN YOUR PHOTOS WITH ZAS
+In Finder: click a photo, File > Get Info, "Open with": Zas, then "Change All...".
+Repeat for each kind of photo (JPEG, HEIC, PNG).
+
+  Arrow keys         next / previous
+  Wheel, + and -     zoom
+  Double-click       actual size / fit
+  R                  rotate the photo (the file is not changed)
+  F                  full screen / window
+  Right-click        options
+  Esc                close
+
+Runs on macOS 12 or later, on Apple silicon or Intel. It never connects to the Internet.
+If something goes wrong: https://github.com/reiterstahl/zas/issues

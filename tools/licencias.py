@@ -1,13 +1,18 @@
-"""Reúne en un archivo las licencias de todo lo que va dentro de zas.exe. Corre en zas-compilar."""
+"""Reúne en un archivo las licencias de todo lo que va dentro de Zas.
 
+`licencias.py [paquete objetivo salida]`; sin nada, las de Windows, dentro de zas-compilar.
+"""
+
+import os
 import pathlib
 import subprocess
 import sys
 
-OBJETIVO = "x86_64-pc-windows-gnu"
-registro = next(pathlib.Path("/cache/cargo/registry/src").iterdir())
+PAQUETE, OBJETIVO, SALIDA = sys.argv[1:] or ("zas", "x86_64-pc-windows-gnu", "dist/LICENCIAS.txt")
+cargo = pathlib.Path(os.environ.get("CARGO_HOME") or pathlib.Path.home() / ".cargo")
+registro = next((cargo / "registry/src").iterdir())
 arbol = subprocess.run(
-    ["cargo", "tree", "--locked", "-p", "zas", "--target", OBJETIVO, "-e", "normal",
+    ["cargo", "tree", "--locked", "-p", PAQUETE, "--target", OBJETIVO, "-e", "normal",
      "--prefix", "none", "--format", "{p}|{l}"],
     check=True, capture_output=True, text=True,
 ).stdout
@@ -42,6 +47,6 @@ for p in paquetes:
 
 for texto, usos in textos.items():
     partes.append("\n" + "=" * 90 + "\n" + "\n".join(usos) + "\n" + "=" * 90 + "\n\n" + texto)
-pathlib.Path("dist/LICENCIAS.txt").write_text(
+pathlib.Path(SALIDA).write_text(
     "\n".join(partes) + "\n", encoding="utf-8-sig", newline="\r\n")
 print(f"{len(paquetes) - 2} bibliotecas, {len(textos)} textos de licencia")

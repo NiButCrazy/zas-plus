@@ -19,7 +19,7 @@ jobs:
       matrix:
         mac: [macos-26, macos-15]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -29,6 +29,13 @@ jobs:
             target
           key: ${{ matrix.mac }}-probar-${{ hashFiles('Cargo.lock') }}
       - run: cargo test --release -p zas-nucleo -p zas-mac
+      - name: El núcleo para Intel, con Rosetta
+        if: matrix.mac == 'macos-15'
+        run: |
+          brew list nasm >/dev/null 2>&1 || brew install --quiet nasm
+          arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
+          rustup target add x86_64-apple-darwin
+          cargo test --release --target x86_64-apple-darwin -p zas-nucleo
       - name: En qué se va el tiempo de un HEIC
         run: |
           cargo run --release -q -p medidor -- muestras
@@ -43,7 +50,7 @@ jobs:
       matrix:
         mac: [macos-26, macos-15]
     runs-on: ${{ matrix.mac }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
@@ -51,19 +58,37 @@ jobs:
           path: |
             ~/.cargo/registry
             target
-          key: ${{ matrix.mac }}-medir-${{ hashFiles('Cargo.lock') }}
-      - run: tools/mac/empaquetar.sh
+          key: ${{ matrix.mac }}-repartir-${{ hashFiles('Cargo.lock') }}
+      - run: brew list nasm >/dev/null 2>&1 || brew install --quiet nasm
+      - run: tools/mac/empaquetar.sh --repartir
+      # Desde acá se usa la app que sale del dmg, que es la que baja la gente.
+      - name: El dmg
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg dist/Zas-*-mac.dmg
+          ls -la /tmp/dmg
+          mkdir instalada && cp -R /tmp/dmg/Zas.app instalada/ && hdiutil detach /tmp/dmg
+          codesign --verify --deep --strict --verbose=2 instalada/Zas.app
+          [ "$(lipo -archs instalada/Zas.app/Contents/MacOS/Zas)" = "x86_64 arm64" ]
+          vtool -show-build instalada/Zas.app/Contents/MacOS/Zas | grep -E 'architecture|minos|version'
+          ls -la instalada/Zas.app/Contents/Resources instalada/Zas.app/Contents/MacOS
       - name: Fotos de prueba
         run: |
           cargo run --release -q -p medidor -- muestras
           mkdir -p muestras/heic
           for n in 12mp 24mp 12mp-vertical; do sips -s format heic muestras/zas-$n.jpg --out muestras/heic/zas-$n.heic; done
-      - run: target/release/probar-mac dist/Zas.app muestras usar
+      - run: target/release/probar-mac instalada/Zas.app muestras usar
+      - name: La parte para Intel, con Rosetta
+        if: matrix.mac == 'macos-15'
+        run: |
+          arch -x86_64 true || softwareupdate --install-rosetta --agree-to-license
+          ZAS_ARQ=x86_64 target/release/probar-mac instalada/Zas.app muestras usar/intel
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: usar-${{ matrix.mac }}
-          path: usar/
+          path: |
+            usar/
+            dist/*.dmg
           retention-days: 7
   medir:
     strategy:
