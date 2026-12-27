@@ -202,8 +202,18 @@ impl App {
     /// Muestra la foto actual si ya terminó de cargar.
     fn revisar(&mut self) {
         let Some(g) = &self.galeria else { return };
-        let ruta = g.actual().to_path_buf();
-        let Some(resultado) = self.cargador.obtener(&ruta) else { return };
+        let ruta = g.actual();
+        let Some(resultado) = self.cargador.obtener(ruta) else { return };
+        // Al cambiar de tamaño se sigue viendo la anterior hasta que llegue la nueva.
+        // También avisan las vecinas. Si la actual no cambió, no hay que volver a pintarla.
+        if self.esperando.is_none() {
+            match (&resultado, &self.mostrada) {
+                (Ok(foto), Some(m)) if Arc::ptr_eq(foto, &m.foto) => return,
+                (Err(_), None) => return,
+                _ => {}
+            }
+        }
+        let ruta = ruta.to_path_buf();
         let imagen = resultado.map_err(|e| no_se_pudo_abrir(&ruta, &e)).and_then(|foto| {
             let misma = self.mostrada.as_ref().filter(|m| Arc::ptr_eq(&m.foto, &foto));
             let imagen = match misma {
@@ -244,8 +254,7 @@ impl App {
 
     fn recibir(&mut self, m: Mensaje) {
         match m {
-            Mensaje::FotoLista if self.esperando.is_some() => self.revisar(),
-            Mensaje::FotoLista => {}
+            Mensaje::FotoLista => self.revisar(),
             Mensaje::Carpeta(g) => {
                 // Pudo abrirse otra foto mientras se leía la carpeta.
                 if self.galeria.as_ref().is_some_and(|a| a.actual() == g.actual()) {
