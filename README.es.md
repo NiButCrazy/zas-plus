@@ -37,24 +37,21 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 
 **PC de escritorio:** Ryzen 9 9900X, GeForce RTX 4070 Ti SUPER, 3840×2160 a 240 Hz
 
-| Visor | 12 MP | 24 MP | 45 MP |
-|---|---:|---:|---:|
-| **Zas 1.2.0**, tanda de la mañana | **42** | **42** | **46** |
-| Zas 1.3.0, tanda de la tarde | 45 | 48 | 48 |
-| Zas 1.3.0, con efecto de apertura | 97 | 100 | 99 |
-| Zas 1.0.0 | 54 | 64 | 63 |
-| Zas 1.0.0, con fondo traslúcido | 87 | 83 | 84 |
-| Zas 1.0.0, con efecto de apertura | 100 | 101 | 102 |
-| IrfanView 4.73 | 207 | 232 | 319 |
-| Honeyview 5.53 | 218 | 243 | 278 |
-| QuickView 6.59.2.1 | 246 | 248 | 392 |
-| JPEGView 1.3.46 | 163 | 253 | 387 |
-| qView 7.1 | 254 | 319 | 466 |
-| nomacs 3.22.6 | 298 | 364 | 499 |
-| ImageGlass 10.1.0.1221 | 402 | 397 | 388 |
-| FastStone 8.5 | 304 | 416 | 442 |
-| XnView MP 1.12.4 | 407 | 449 | 522 |
-| Fotos de Windows 2608.1401.21.0 | 690 | 665 | 675 |
+| Visor | 12 MP | 24 MP | 45 MP | 12 MP, vertical de celular |
+|---|---:|---:|---:|---:|
+| **Zas 1.3.1** | **41** | **43** | **45** | **38** |
+| Zas 1.3.1, con fondo traslúcido | 89 | 89 | 87 | 84 |
+| Zas 1.3.1, con efecto de apertura | 92 | 92 | 91 | 88 |
+| IrfanView 4.73 | 177 | 214 | 290 | 202 |
+| Honeyview 5.53 | 224 | 259 | 293 | 231 |
+| JPEGView 1.3.46 | 181 | 276 | 418 | 177 |
+| QuickView 6.59.2.1 | 299 | 302 | 430 | 285 |
+| qView 7.1 | 258 | 317 | 444 | 262 |
+| nomacs 3.22.6 | 268 | 329 | 453 | 272 |
+| FastStone 8.5 | 278 | 390 | 408 | 307 |
+| XnView MP 1.12.4 | 382 | 424 | 500 | 400 |
+| ImageGlass 10.1.0.1221 | 496 | 446 | 527 | 471 |
+| Fotos de Windows 2608.1401.21.0 | 734 | 737 | 717 | 740 |
 
 **Laptop de 2020:** Core i7-10875H, GeForce RTX 2060 Max-Q, 3840×2400 a 60 Hz, enchufada
 
@@ -92,11 +89,11 @@ Milisegundos desde que se lanza el visor hasta que la foto está en pantalla. Me
 | Fotos de Windows 2026.11120.10001.0 | 1498 | 1507 | 1566 | 1528 |
 | ImageGlass 8.7.10.26 | 3114 | 3924 | 5190 | 3346 |
 
-Las dos primeras tienen Windows 11, y la tercera, Windows 10. Zas 1.2.0, Zas 1.3.0 y toda la tabla de la laptop de gama de entrada se midieron el 26 de diciembre de 2026; todo lo demás, el día anterior. Cada número es la mediana de entre 10 y 35 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 4.610 aperturas falló, contando las de abajo.
+Las dos primeras tienen Windows 11, y la tercera, Windows 10. La laptop de 2020 se midió el 25 de diciembre de 2026; la de gama de entrada, el 26, y la PC de escritorio, el 27. Cada número es la mediana de entre 10 y 60 aperturas de un JPEG que ya estaba en la caché de archivos de Windows; la primera apertura de cada visor no se cuenta. Ninguna de las 6.243 aperturas falló, contando las de abajo.
 
 ### Otros formatos
 
-Otra vez la PC de escritorio, con tres versiones de Zas que se turnan y las opciones de fábrica:
+Otra vez la PC de escritorio, el 26 de diciembre, con tres versiones de Zas que se turnan y las opciones de fábrica:
 
 | Foto | Zas 1.0.0 | Zas 1.2.0 | Zas 1.3.0 |
 |---|---:|---:|---:|
@@ -108,6 +105,8 @@ Otra vez la PC de escritorio, con tres versiones de Zas que se turnan y las opci
 | PNG, 24 MP | 173 | 136 | **133** |
 | WebP, 12 MP | 279 | 149 | **149** |
 | WebP, 24 MP | 536 | 273 | **263** |
+
+La 1.3.1 tarda lo mismo que la 1.3.0: medidas por turnos el 27 con las fotos de 24 MP, dio 85 ms con el JPEG progresivo, 135 con el PNG y 271 con el WebP, contra 86, 134 y 271.
 
 Lo mismo en la laptop de gama de entrada, mediana de 14 aperturas:
 
@@ -121,23 +120,24 @@ Lo mismo en la laptop de gama de entrada, mediana de 14 aperturas:
 
 Los otros visores todavía no se midieron con estos formatos.
 
-Todas las mediciones: Zas 1.3.0 en la PC de escritorio, con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x.csv), la [repetición](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-repeticion.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-efecto.csv) · Todos los visores: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv), [laptop de 2020](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) y [laptop de gama de entrada](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u.csv) · Versiones de Zas en la laptop de gama de entrada: [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u-versiones.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
+Todas las mediciones: Zas 1.3.1 en la PC de escritorio, contra [los otros visores](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x.csv), contra [Fotos de Windows](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-fotos.csv), contra [la 1.2.0 y la 1.3.0](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-versiones.csv) y con [otros formatos](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-formatos.csv) · Todos los visores: [laptop de 2020](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) y [laptop de gama de entrada](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u.csv) · Versiones de Zas en la laptop de gama de entrada: [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u-versiones.csv) · Imagen definitiva y memoria: [escritorio](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [Cómo se mide](docs/medicion.es.md)
 
 **Para leerlos con cuidado:**
 
 - Son tres PC y once visores más, diez en cada una. Hay otros visores, y muchas otras computadoras.
-- La 1.3.0 no es más lenta que la 1.2.0: medidas por turnos esa tarde, las dos tardaron 48 ms con la foto de 24 MP. La que estaba más lenta que a la mañana era la PC de escritorio, y todavía no sabemos por qué. Vamos a repetir la prueba con esa PC sin hacer nada más.
-- En la PC de escritorio, ninguna de las dos se midió en la misma tanda que los otros visores. Zas 1.0.0 estuvo en las tres: frente a la primera, coincidió con menos de 5 ms de diferencia a la mañana y tardó entre 6 y 9 ms más a la tarde. En la laptop de 2020, la 1.3.0 todavía no se midió.
-- La apertura más rápida de la 1.3.0 tardó 38 ms, con la foto vertical de 12 MP en la PC de escritorio. Las tablas muestran la mediana, que es lo que podés esperar.
+- En la PC de escritorio todo se midió la misma mañana, en tres tandas seguidas. Los números de Zas con las opciones de fábrica juntan sus 60 aperturas por foto; en la tanda de los otros visores, sola, dio 38, 43, 45 y 38 ms. Fotos de Windows se midió aparte, unos minutos después, por turnos con Zas.
+- La 1.2.0, la 1.3.0 y la 1.3.1 tardan lo mismo ahí: 43 ms las tres con la foto de 24 MP, medidas por turnos. La tarde anterior, con una máquina virtual abierta, la 1.2.0 y la 1.3.0 habían tardado 48.
+- En la laptop de 2020 todavía no se midió ninguna versión posterior a la 1.0.0.
+- La apertura más rápida de la 1.3.1 tardó 34 ms, con la foto de 12 MP en la PC de escritorio. Las tablas muestran la mediana, que es lo que podés esperar.
 - El efecto de apertura tiene un costo: en la laptop de 2020, JPEGView muestra la foto de 12 MP antes que Zas con el efecto activado.
 - Con el efecto de apertura, el tiempo termina cuando la foto ya es lo bastante grande para reconocerla, mientras todavía crece. El efecto termina unos 0,3 segundos después de lanzar Zas en la PC de escritorio y 0,4 en la laptop de 2020.
 - Zas no es el que menos memoria usa: la 1.0.0 llega a entre 190 y 330 MB con estas fotos. Honeyview no pasa de 40 MB.
 - Todos los programas arrancan de cero, también Fotos de Windows, que puede abrir más rápido si Windows ya la tiene en memoria.
-- La PC de escritorio usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo. También tenía abierta una máquina virtual sin actividad.
+- La PC de escritorio usa MacType y Windhawk, que se cargan dentro de otros programas, Zas incluido, y pueden sumarles algo de tiempo.
 - La laptop de 2020 además tenía instalado ImageGlass 9.5. Fue más lento que el 10.1, así que la tabla muestra el 10.1; los dos están en el archivo.
 - Nosotros hacemos Zas y nosotros hicimos la prueba. El medidor viene con la versión portable, así que podés comprobarlo en tu PC.
 
-Corridas anteriores, en la PC de escritorio: Zas 1.2.0 con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x-efecto.csv), [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
+Corridas anteriores, en la PC de escritorio: Zas 1.3.0 con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x.csv), la [repetición](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-repeticion.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.3.0-ryzen-9900x-efecto.csv), [Zas 1.0.0 contra los otros visores](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x.csv), Zas 1.2.0 con las [opciones de fábrica](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x.csv) y con el [efecto de apertura](docs/resultados/2026-12-26-zas-1.2.0-ryzen-9900x-efecto.csv), [Zas 0.4.3](docs/resultados/2026-12-24-zas-0.4.3.csv), [Zas 0.4.2](docs/resultados/2026-12-24-zas-0.4.2.csv) y [Zas 0.4.1](docs/resultados/2026-12-24-zas-0.4.1.csv). En la de la 0.4.1, ASUS GPU Tweak III se cargaba dentro de todos los visores y alargó todos los tiempos.
 
 ## La consigna
 
