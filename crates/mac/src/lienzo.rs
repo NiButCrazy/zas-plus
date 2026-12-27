@@ -1,6 +1,7 @@
 //! Lo que ocupa la ventana: recibe el teclado, el mouse y los gestos.
 
 use crate::app::{App, con_app};
+use crate::idioma::textos;
 use crate::preferencias::{self, MODOS};
 use crate::{menu, ventana};
 use objc2::rc::Retained;
@@ -255,6 +256,16 @@ define_class!(
         fn modo(&self, renglon: &NSMenuItem) {
             if let Some(m) = MODOS.get(renglon.tag() as usize) {
                 preferencias::guardar_al_abrir(*m);
+            }
+        }
+
+        #[unsafe(method(zasVersion:))]
+        fn ver_version(&self, _: &NSMenuItem) {
+            // Zas no se conecta: la página la abre el navegador, y ahí se comparan las versiones.
+            let t = textos();
+            let pagina = NSURL::URLWithString(&NSString::from_str(t.pagina_version));
+            if !pagina.is_some_and(|p| NSWorkspace::sharedWorkspace().openURL(&p)) {
+                con_app(|a| a.avisar(t.sin_navegador));
             }
         }
 

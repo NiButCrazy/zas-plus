@@ -436,6 +436,11 @@ impl App {
         despertar_en(DURACION_ROTULO);
     }
 
+    pub fn avisar(&mut self, texto: &str) {
+        self.rotular(texto.into());
+        self.pintar();
+    }
+
     /// Ajusta todo al tamaño actual de la ventana. Con `recargar`, pide la foto a la medida.
     pub fn cambiar_tamano(&mut self, recargar: bool) {
         let (tamano, densidad) = self.ventana.medidas();
@@ -535,7 +540,7 @@ impl App {
         }
         let t = textos();
         let escrito = if self.en_bienvenida() {
-            Some((t.invitacion, Altura::Centro))
+            Some((t.invitacion, Altura::Logo))
         } else if let Some(e) = &self.error {
             Some((&**e, Altura::Centro))
         } else if let Some((r, _)) = &self.rotulo {

@@ -10,6 +10,10 @@
 mod pantalla;
 
 #[cfg(target_os = "macos")]
+#[path = "../origen.rs"]
+mod origen;
+
+#[cfg(target_os = "macos")]
 fn main() {
     match mac::ejecutar() {
         Ok(0) => {}
@@ -31,6 +35,7 @@ fn main() {
 
 #[cfg(target_os = "macos")]
 mod mac {
+    use crate::origen;
     use crate::pantalla::Pantalla;
     use objc2_core_foundation::*;
     use objc2_core_graphics::*;
@@ -48,6 +53,8 @@ mod mac {
     const FIN: u16 = 119;
     const IZQUIERDA: u16 = 123;
     const DERECHA: u16 = 124;
+    const ARRIBA: u16 = 126;
+    const RETORNO: u16 = 36;
 
     struct Prueba {
         app: String,
@@ -62,6 +69,12 @@ mod mac {
 
     pub fn ejecutar() -> Result<usize, String> {
         let args: Vec<String> = std::env::args().skip(1).collect();
+        if let [que, foto] = &args[..]
+            && que == "origen"
+        {
+            origen::mostrar(foto);
+            return Ok(0);
+        }
         let [app, fotos, salida] = &args[..] else {
             return Err("uso: probar-mac Zas.app carpeta salida".into());
         };
@@ -158,7 +171,8 @@ mod mac {
             for vez in 1..=4 {
                 self.bienvenida(centro, vez)?;
             }
-            Ok(())
+            self.soltar(centro, de_4_3 * 0.8, de_3_2 * 0.8)?;
+            self.version(centro)
         }
 
         fn bienvenida(&mut self, centro: (f64, f64), vez: u32) -> Result<(), String> {
@@ -188,6 +202,61 @@ mod mac {
                 .arg(format!("{}/Contents/MacOS/", self.app))
                 .status();
             std::thread::sleep(Duration::from_millis(700));
+            Ok(())
+        }
+
+        /// Suelta una foto sobre la bienvenida y otra sobre la foto que quedó.
+        fn soltar(&mut self, centro: (f64, f64), una: f64, otra: f64) -> Result<(), String> {
+            self.lanzar(None)?;
+            std::thread::sleep(Duration::from_millis(1500));
+            for (foto, que, tope) in [
+                ("zas-12mp.jpg", "soltar una foto en la bienvenida", una),
+                ("zas-24mp.jpg", "soltar otra encima", otra),
+            ] {
+                let este = std::env::current_exe().map_err(|e| e.to_string())?;
+                let mut origen = Command::new(este)
+                    .arg("origen")
+                    .arg(self.fotos.join(foto))
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                std::thread::sleep(Duration::from_millis(1200));
+                let medio = origen::LADO / 2.0;
+                self.arrastrar((origen::LUGAR.0 + medio, origen::LUGAR.1 + medio), centro);
+                self.ver_menos(que, tope)?;
+                _ = origen.kill();
+                _ = origen.wait();
+            }
+            Ok(())
+        }
+
+        /// El último renglón del menú abre la página de la versión en el navegador.
+        fn version(&mut self, p: (f64, f64)) -> Result<(), String> {
+            let navegando = || {
+                Command::new("pgrep")
+                    .arg("-x")
+                    .arg("Safari")
+                    .output()
+                    .is_ok_and(|o| o.status.success())
+            };
+            let ya_estaba = navegando();
+            let punto = CGPoint { x: p.0, y: p.1 };
+            for tipo in [CGEventType::RightMouseDown, CGEventType::RightMouseUp] {
+                mandar(CGEvent::new_mouse_event(None, tipo, punto, CGMouseButton::Right));
+            }
+            std::thread::sleep(Duration::from_millis(700));
+            self.capturar("menú del clic derecho");
+            self.tecla(ARRIBA);
+            std::thread::sleep(Duration::from_millis(200));
+            self.capturar("menú, último renglón");
+            self.tecla(RETORNO);
+            let inicio = Instant::now();
+            while !navegando() && inicio.elapsed() < Duration::from_secs(12) {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            let detalle = if ya_estaba { "ya estaba abierto: no prueba nada" } else { "" };
+            let abrio = navegando();
+            std::thread::sleep(Duration::from_secs(5));
+            self.anotar("versión: abre el navegador", abrio, detalle);
             Ok(())
         }
 
@@ -315,6 +384,8 @@ mod mac {
                 let p = (desde.0 + (hasta.0 - desde.0) * k, desde.1 + (hasta.1 - desde.1) * k);
                 self.mouse(CGEventType::LeftMouseDragged, p, 1);
             }
+            // macOS necesita un momento para saber sobre qué ventana quedó.
+            std::thread::sleep(Duration::from_millis(250));
             self.mouse(CGEventType::LeftMouseUp, hasta, 1);
         }
 

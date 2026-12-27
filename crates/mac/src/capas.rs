@@ -1,6 +1,7 @@
 //! Lo que se ve: el fondo, la foto y un texto encima. Lo compone la tarjeta gráfica.
 
 use crate::imagen::Imagen;
+use crate::logo::Logo;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::*;
@@ -20,6 +21,7 @@ pub struct Capas {
     foto: Retained<CALayer>,
     globo: Retained<CALayer>,
     texto: Retained<CATextLayer>,
+    logo: Option<Logo>,
     puesta: Option<Imagen>,
     escrito: String,
 }
@@ -33,6 +35,8 @@ pub struct Cuadro<'a> {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Altura {
     Centro,
+    /// Debajo del logo, que solo se ve con esto.
+    Logo,
     Abajo,
 }
 
@@ -59,7 +63,7 @@ impl Capas {
         raiz.addSublayer(&foto);
         raiz.addSublayer(&globo);
         globo.addSublayer(&texto);
-        Self { raiz, foto, globo, texto, puesta: None, escrito: String::new() }
+        Self { raiz, foto, globo, texto, logo: None, puesta: None, escrito: String::new() }
     }
 
     pub fn cambiar_densidad(&self, densidad: f64) {
@@ -112,6 +116,18 @@ impl Capas {
             self.puesta = None;
         }
 
+        let con_logo = matches!(escrito, Some((_, Altura::Logo)));
+        if con_logo && self.logo.is_none() {
+            let logo = Logo::nuevo();
+            self.raiz.addSublayer(&logo.capa);
+            self.logo = Some(logo);
+        }
+        let mut bajo_el_logo = 0.0;
+        if let Some(l) = &self.logo {
+            l.capa.setHidden(!con_logo);
+            bajo_el_logo = l.acomodar(ancho, alto);
+        }
+
         self.globo.setHidden(escrito.is_none());
         if let Some((texto, altura)) = escrito {
             let cadena = NSString::from_str(texto);
@@ -122,7 +138,11 @@ impl Capas {
             let medida = medir(&cadena);
             let (w, h) =
                 (medida.width.ceil() + 2.0 * MARGEN.0, medida.height.ceil() + 2.0 * MARGEN.1);
-            let y = if altura == Altura::Centro { (alto - h) / 2.0 } else { 28.0 };
+            let y = match altura {
+                Altura::Centro => (alto - h) / 2.0,
+                Altura::Logo => alto - bajo_el_logo - h / 2.0,
+                Altura::Abajo => 28.0,
+            };
             self.globo.setFrame(rect(((ancho - w) / 2.0).floor(), y.floor(), w, h));
             self.texto.setFrame(rect(0.0, MARGEN.1, w, medida.height.ceil()));
         }

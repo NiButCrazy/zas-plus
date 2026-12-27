@@ -34,6 +34,10 @@ fn colgar(m: &NSMenu, hijo: &NSMenu) {
     m.setSubmenu_forItem(Some(hijo), &r);
 }
 
+fn version() -> String {
+    format!("Zas {} · {}", env!("CARGO_PKG_VERSION"), textos().ver_si_hay_nueva)
+}
+
 pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, completa: bool) {
     let hilo = lienzo.mtm();
     let (t, sola, cmd) = (textos(), NSEventModifierFlags::empty(), NSEventModifierFlags::Command);
@@ -54,6 +58,8 @@ pub fn mostrar(lienzo: &Lienzo, e: &NSEvent, hay_foto: bool, completa: bool) {
     colgar(&m, &modos);
     m.addItem(&NSMenuItem::separatorItem(hilo));
     renglon(&m, t.cerrar, sel!(zasCerrar:), "\u{1b}", sola);
+    m.addItem(&NSMenuItem::separatorItem(hilo));
+    renglon(&m, &version(), sel!(zasVersion:), "", sola);
     NSMenu::popUpContextMenu_withEvent_forView(&m, e, lienzo);
 }
 
@@ -63,6 +69,8 @@ pub fn poner_barra(app: &NSApplication) {
     let (t, cmd) = (textos(), NSEventModifierFlags::Command);
     let barra = nuevo(hilo, "");
     let zas = nuevo(hilo, "Zas");
+    renglon(&zas, &version(), sel!(zasVersion:), "", NSEventModifierFlags::empty());
+    zas.addItem(&NSMenuItem::separatorItem(hilo));
     renglon(&zas, t.salir, sel!(terminate:), "q", cmd);
     colgar(&barra, &zas);
     let archivo = nuevo(hilo, t.archivo);

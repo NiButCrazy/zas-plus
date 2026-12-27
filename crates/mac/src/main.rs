@@ -19,6 +19,8 @@ mod imagen;
 #[cfg(target_os = "macos")]
 mod lienzo;
 #[cfg(target_os = "macos")]
+mod logo;
+#[cfg(target_os = "macos")]
 mod menu;
 #[cfg(target_os = "macos")]
 mod preferencias;

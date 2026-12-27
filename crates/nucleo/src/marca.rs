@@ -8,6 +8,8 @@ pub const CHISPA: [u8; 3] = [0xFF, 0x4F, 0x2E];
 /// Espera antes de arrancar y duración, en segundos.
 const ESPERA: f64 = 0.35;
 const DURACION: f64 = 0.68;
+/// Lo que tarda todo, con la espera.
+pub const TOTAL: f64 = ESPERA + DURACION;
 
 /// Posición de las piezas en un instante, en unidades del dibujo.
 #[derive(Clone, Copy, Debug, PartialEq)]
