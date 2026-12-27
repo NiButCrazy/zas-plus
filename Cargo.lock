@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "medidor"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "turbojpeg",
  "windows",
@@ -780,7 +780,7 @@ dependencies = [
 
 [[package]]
 name = "zas"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "embed-resource",
  "windows",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "zas-mac"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "dispatch2",
  "libc",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "1.3.2"
+version = "1.3.3"
 dependencies = [
  "image",
  "libwebp-sys",
