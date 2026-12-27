@@ -315,7 +315,16 @@ fn tramos(origen: usize, destino: usize) -> Vec<Tramo> {
             // El redondeo no debe aclarar ni oscurecer: la diferencia va al peso mayor.
             let total: u32 = pesos.iter().sum();
             let mayor = pesos.iter_mut().max().unwrap();
-            *mayor = *mayor + UNO - total;
+            if *mayor + UNO >= total {
+                *mayor = *mayor + UNO - total;
+            } else {
+                // Al reducir muchísimo, los redondeos juntos superan a cualquier peso: se reparten.
+                let n = pesos.len() as u64;
+                let hasta = |i: u64| (i * UNO as u64 / n) as u32;
+                for (i, p) in (0..n).zip(&mut pesos) {
+                    *p = hasta(i + 1) - hasta(i);
+                }
+            }
             Tramo { inicio, pesos }
         })
         .collect()

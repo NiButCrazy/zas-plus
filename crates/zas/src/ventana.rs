@@ -111,13 +111,17 @@ pub fn ejecutar() {
         adelanto::llego();
         avisar.enviar(Mensaje::FotoLista);
     };
-    let cargador = Cargador::con_adelanto(lista, adelanto::pintar);
-    if let Some(foto) = &opciones.foto {
+    let cargador = if let Some(foto) = &opciones.foto {
+        let cargador = Cargador::con_adelanto(lista, adelanto::pintar);
         let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
         let destino = lugar
             .map_or(((r.right - r.left) as usize, (r.bottom - r.top) as usize), |l| l.interior);
         cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color, 0);
-    }
+        cargador
+    } else {
+        // Al elegir desde la bienvenida ya no hay franjas que adelantar.
+        Cargador::nuevo(lista)
+    };
 
     let con_gpu = opciones.foto.is_some() && opciones.necesita_compositor();
     if con_gpu {
