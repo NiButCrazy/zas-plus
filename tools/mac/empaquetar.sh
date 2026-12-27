@@ -39,16 +39,20 @@ for arq in x86_64 arm64; do
   fi
 done
 disco=$(mktemp -d)
+trap 'rm -rf "$disco"' EXIT
 cp -R "$app" "$disco/"
 ln -s /Applications "$disco/Applications"
 cp tools/mac/LEEME.txt "$disco/Leeme - Read me.txt"
 dmg=dist/Zas-$version-mac.dmg
-rm -f "$dmg"
+# La imagen se termina en el mismo volumen antes de reemplazar la anterior.
+temporal=$(mktemp -d dist/.zas.XXXXXXXX)
+trap 'rm -rf "$disco" "$temporal"' EXIT
 # A veces macOS todavía está revisando la carpeta y dice «Resource busy».
 for i in 1 2 3; do
-  hdiutil create -quiet -volname "Zas $version" -srcfolder "$disco" -fs HFS+ -format ULFO "$dmg" && break
+  rm -f "$temporal/Zas.dmg"
+  hdiutil create -quiet -volname "Zas $version" -srcfolder "$disco" -fs HFS+ -format ULFO "$temporal/Zas.dmg" && break
   [[ $i == 3 ]] && exit 1
   sleep 5
 done
-rm -rf "$disco"
+mv -f "$temporal/Zas.dmg" "$dmg"
 ls -l "$dmg"
