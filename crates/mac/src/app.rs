@@ -160,6 +160,16 @@ impl App {
         self.carpeta_leida = false;
         self.hacia = 1;
         self.giro = 0;
+        // Un pedido explícito puede traer un archivo distinto bajo el mismo nombre.
+        // El primer pedido ya viene en camino mientras se crea la ventana.
+        if self.galeria.is_some() {
+            self.cargador.pedir(Vec::new(), self.tamano, TINTA, 0);
+            if self.mostrada.as_ref().is_some_and(|m| m.ruta == ruta) {
+                // También dejan de servir el zoom a escala real y la animación anterior.
+                self.mostrada = None;
+                self.animar();
+            }
+        }
         self.galeria = Some(Galeria::de_una(ruta));
         self.pedir();
         // Con la ventana ya abierta no hay primer cuadro que cuidar.
