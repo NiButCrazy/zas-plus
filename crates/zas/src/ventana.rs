@@ -95,6 +95,7 @@ fn rechazar_intrusos() {
 
 pub fn ejecutar() {
     marcar("inicio");
+    dinamico::solo_del_sistema();
     rechazar_intrusos();
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);
@@ -246,9 +247,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         marcar("creada");
         // La animación de apertura de Windows retrasaría la foto.
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
-            let si = BOOL::from(true);
-            let valor = (&raw const si).cast();
-            _ = DwmSetWindowAttribute(hwnd, atributo, valor, size_of::<BOOL>() as u32);
+            _ = dinamico::atributo_de_dwm(hwnd, atributo, true);
         }
         Ok(hwnd)
     }
@@ -331,14 +330,7 @@ pub fn crear_de_paso(r: &RECT, color: [u8; 3]) -> Result<HWND> {
             Some(modulo.into()),
             None,
         )?;
-        let si = BOOL::from(true);
-        let valor = (&raw const si).cast();
-        _ = DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_TRANSITIONS_FORCEDISABLED,
-            valor,
-            size_of::<BOOL>() as u32,
-        );
+        _ = dinamico::atributo_de_dwm(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, true);
         _ = ShowWindow(hwnd, SW_SHOWNA);
         Ok(hwnd)
     }
@@ -371,7 +363,7 @@ pub fn transparentar(hwnd: HWND, si: bool) {
             hRgnBlur: region,
             fTransitionOnMaximized: false.into(),
         };
-        if let Err(e) = DwmEnableBlurBehindWindow(hwnd, &pedido) {
+        if let Err(e) = dinamico::transparencia_de_dwm(hwnd, &pedido) {
             registrar(&format!("sin transparencia: {e}"));
         }
         _ = DeleteObject(region.into());
@@ -817,9 +809,7 @@ pub fn destapar(hwnd: HWND) {
 }
 
 fn tapar(hwnd: HWND, si: bool) -> bool {
-    let si = BOOL::from(si);
-    let largo = size_of::<BOOL>() as u32;
-    unsafe { DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, (&raw const si).cast(), largo) }.is_ok()
+    dinamico::atributo_de_dwm(hwnd, DWMWA_CLOAK, si).is_ok()
 }
 
 pub fn repintar(hwnd: HWND) {
@@ -857,7 +847,7 @@ pub fn registrar(texto: &str) {
 }
 
 pub fn esperar_composicion() {
-    unsafe { _ = DwmFlush() };
+    _ = dinamico::esperar_a_dwm();
 }
 
 pub fn terminar() {

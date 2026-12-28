@@ -11,6 +11,7 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_FEATURE_LEVEL};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::DirectComposition::IDCompositionDevice;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dwm::{DWM_BLURBEHIND, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
@@ -25,6 +26,40 @@ pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
         // Solo desde System32: una DLL plantada junto a las fotos no se carga nunca.
         let dll = LoadLibraryExW(dll, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?;
         GetProcAddress(dll, nombre).ok_or_else(Error::from_thread)
+    }
+}
+
+/// Lo que carguen Windows y sus componentes dentro de Zas también sale de System32: ni la carpeta del
+/// programa, que puede ser la de descargas, ni la de las fotos.
+pub fn solo_del_sistema() {
+    unsafe { _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
+}
+
+// Windows busca `dwmapi.dll` primero en la carpeta del programa si el ejecutable la pide en su tabla
+// de importaciones. Por eso no se usan las funciones de la biblioteca `windows`.
+
+pub fn atributo_de_dwm(hwnd: HWND, cual: DWMWINDOWATTRIBUTE, si: bool) -> Result<()> {
+    type F = unsafe extern "system" fn(HWND, u32, *const c_void, u32) -> HRESULT;
+    let si = BOOL::from(si);
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("dwmapi.dll"), s!("DwmSetWindowAttribute"))?);
+        f(hwnd, cual.0 as u32, (&raw const si).cast(), size_of::<BOOL>() as u32).ok()
+    }
+}
+
+pub fn transparencia_de_dwm(hwnd: HWND, pedido: &DWM_BLURBEHIND) -> Result<()> {
+    type F = unsafe extern "system" fn(HWND, *const DWM_BLURBEHIND) -> HRESULT;
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("dwmapi.dll"), s!("DwmEnableBlurBehindWindow"))?);
+        f(hwnd, pedido).ok()
+    }
+}
+
+pub fn esperar_a_dwm() -> Result<()> {
+    type F = unsafe extern "system" fn() -> HRESULT;
+    unsafe {
+        let f: F = std::mem::transmute(funcion(w!("dwmapi.dll"), s!("DwmFlush"))?);
+        f().ok()
     }
 }
 

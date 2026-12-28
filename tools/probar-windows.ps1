@@ -138,6 +138,26 @@ GuardaCentro $vecina ([Drawing.Brushes]::Yellow); Reabre $vecina
 Exige (Cerca (Punto $mx $my) 255 255 0) 'Ctrl+O renueva la vecina ya cargada'
 Foto 1-reabierta; Cierra
 
+# --- Bibliotecas plantadas: con copias junto al programa, Zas tiene que usar las de System32.
+# Son copias legítimas de Windows; lo que importa es desde qué carpeta se cargan.
+$portatil = 'C:\fotos\portatil'; New-Item -ItemType Directory -Force $portatil | Out-Null
+Copy-Item $zas $portatil
+$plantadas = 'dwmapi', 'uxtheme', 'version', 'd3d11', 'dxgi', 'dcomp', 'd2d1', 'dwrite', 'windowscodecs', 'propsys',
+  'cryptbase', 'bcrypt', 'bcryptprimitives', 'winmm', 'textinputframework', 'coremessaging', 'coreuicomponents',
+  'wintypes', 'profapi', 'userenv', 'msimg32', 'comctl32', 'kernel.appcore', 'dxcore', 'd3d10warp', 'oleacc'
+foreach ($d in $plantadas) { Copy-Item "$env:SystemRoot\System32\$d.dll" $portatil -ErrorAction SilentlyContinue }
+Write-Host "Copias junto al programa: $((Get-ChildItem $portatil *.dll).Count)"
+foreach ($modo in '', '--pintor traslucido', '--efecto 200') {
+  # La carpeta de trabajo también es la de las copias, como al abrir una foto desde el Explorador.
+  Start-Process "$portatil\zas.exe" -ArgumentList "$modo `"C:\fotos\foto 1.png`"" -WorkingDirectory $portatil
+  $h = Espera; Start-Sleep -Milliseconds 2500
+  $todas = (Get-Process zas).Modules | ForEach-Object FileName
+  $ajenas = $todas | Where-Object { $_ -like "$portatil\*.dll" }
+  Exige ($todas.Count -gt 5 -and -not $ajenas) "sin bibliotecas de su carpeta [$modo], $($todas.Count) cargadas: $($ajenas -join ', ')"
+  Exige (Cerca (Punto $mx $my) 255 0 0) "la foto se ve igual [$modo]"
+  Cierra
+}
+
 # --- Traslúcido
 Pref Transparencia 60; Pref ColorFondo 0
 $h = Abre; Foto 2-traslucida
