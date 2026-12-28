@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::Duration;
 
+mod fuentes;
 mod revisar;
 
 /// A escala real un SVG no tiene tamaño: se elige uno que alcance para ampliarlo con nitidez.
@@ -37,7 +38,8 @@ const PILA: usize = 16 << 20;
 const PILA_LARGA: usize = 128 << 20;
 
 /// Se buscan en el sistema recién con el primer texto.
-static FUENTES: LazyLock<usvg::FontdbResolver> = LazyLock::new(usvg::FontdbResolver::system);
+static FUENTES: LazyLock<usvg::FontdbResolver> =
+    LazyLock::new(|| usvg::FontdbResolver::new(fuentes::del_sistema));
 
 /// El contenido empieza como un XML. Si después no resulta un SVG, da error al leerlo.
 pub(super) fn es(datos: &[u8]) -> bool {
