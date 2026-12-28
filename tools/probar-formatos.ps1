@@ -72,7 +72,7 @@ foreach ($ext in 'heic', 'avif', 'jpg') {
 Abre 'nada.png'; $i = Punto ($mx - 100) $my; $d = Punto ($mx + 100) $my
 Exige ((Cerca $i 22 24 29 1) -and (Cerca $d 128 128 128 2)) "png gris con perfil y transparencia: $i $d"; Cierra
 # SVG: llena el alto de la pantalla. Los textos usan las fuentes del sistema.
-Abre 'zas.svg'; $dy = [int]($P.Height / 4); $dx = [int]($dy * 4 / 3)
+Abre 'zas.svg'; $dy = [int]($P.Height / 4); $dx = $dy
 $e = @((Punto ($mx - $dx) ($my - $dy)), (Punto ($mx + $dx) ($my - $dy)), (Punto ($mx - $dx) ($my + $dy)), (Punto ($mx + $dx) ($my + 12)))
 Exige ((Cerca $e[0] 255 0 0 1) -and (Cerca $e[1] 0 255 0 1) -and (Cerca $e[2] 0 0 255 1) -and (Cerca $e[3] 255 255 255 1)) "svg con sus colores: $e"
 $b = Captura ($mx + 10) ($my + 10) ($dx * 2 - 20) ($dy * 2 - 20); $negros = 0
@@ -91,6 +91,13 @@ foreach ($f in 'mueve.gif', 'mueve.webp') { foreach ($intento in 1..3) {
   Exige ($solo -eq '0,255,0 255,0,0' -and $cambios.Count -ge 9 -and $cambios.Count -le 13) "$f se mueve a su ritmo: $($cambios.Count) cambios, colores $solo"
   Cierra; break
 } }
+# --- Cuánto tarda un SVG, y cuánto suma buscar las fuentes del sistema para el primer texto
+$conTexto = "$raiz\tools\muestras\zas.svg"; $sinTexto = Join-Path $env:TEMP 'sin-texto.svg'
+(Get-Content $conTexto) -notmatch '<text' | Set-Content $sinTexto -Encoding ascii
+foreach ($svg in $sinTexto, $conTexto, $sinTexto, $conTexto) {
+  $t = Join-Path $env:TEMP 'svg.txt'; Remove-Item $t -ErrorAction SilentlyContinue
+  $v = Start-Process "$raiz\dist\zas.exe" -ArgumentList "--pintor gdi --tiempos `"$t`" `"$svg`"" -PassThru
+  Exige ($v.WaitForExit(15000)) "$(Split-Path -Leaf $svg): $(Get-Content $t -ErrorAction SilentlyContinue)" }
 # --- Muchas aperturas seguidas de una foto de 24 MP: ninguna se puede colgar
 $b = New-Object Drawing.Bitmap 1500, 1000; $azar = New-Object Random 7
 foreach ($i in 1..6000) {
