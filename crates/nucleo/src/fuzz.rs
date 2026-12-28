@@ -82,9 +82,14 @@ pub fn animacion(datos: &[u8]) {
     if puede_moverse(datos)
         && let Ok((cuadros, _)) = cuadros(datos)
     {
+        let mut bytes = 0;
         for c in cuadros.take(8).map_while(Result::ok) {
             let b = c.into_buffer();
             assert_eq!(b.as_raw().len(), b.width() as usize * b.height() as usize * 4);
+            bytes += b.as_raw().len();
+            if bytes > MAX_BYTES {
+                break;
+            }
         }
     }
 }
