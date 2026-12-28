@@ -60,6 +60,23 @@ fn entera(m: &Mapa) {
     assert!(m.ancho > 0 && m.alto > 0 && m.bgrx.len() == m.ancho * m.alto * 4);
 }
 
+/// Un SVG, o lo que va adentro de uno.
+pub fn svg(datos: &[u8]) {
+    let Ok(texto) = std::str::from_utf8(datos) else { return };
+    let entero = if texto.starts_with("<svg") {
+        texto.to_owned()
+    } else {
+        format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' \
+             viewBox='0 0 99 50'>{texto}</svg>"
+        )
+    };
+    let r = interpretar(entero.as_bytes(), (300, 200), [1, 2, 3], 0, true, 3, &permiso);
+    if let Ok(f) = r {
+        entera(&f.mapa);
+    }
+}
+
 /// Los primeros cuadros de un archivo animado.
 pub fn animacion(datos: &[u8]) {
     if puede_moverse(datos)

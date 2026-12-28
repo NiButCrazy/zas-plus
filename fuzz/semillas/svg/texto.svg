@@ -1,0 +1,1 @@
+<style>.a{fill:red;font:bold 9px sans-serif} text>tspan{fill:#00f}</style><path id='q' d='M5 40q40-30 80 0'/><text class='a' x='5' y='12' letter-spacing='1'>Hola <tspan dy='3' font-style='italic'>ñandú</tspan></text><text font-size='5'><textPath href='#q'>por la curva</textPath></text><text x='90' y='30' text-anchor='end' writing-mode='tb'>שלום 日本</text>

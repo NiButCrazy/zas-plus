@@ -71,6 +71,14 @@ foreach ($ext in 'heic', 'avif', 'jpg') {
 # Gris con perfil y transparente a la izquierda: el fondo tiene que quedar con su color.
 Abre 'nada.png'; $i = Punto ($mx - 100) $my; $d = Punto ($mx + 100) $my
 Exige ((Cerca $i 22 24 29 1) -and (Cerca $d 128 128 128 2)) "png gris con perfil y transparencia: $i $d"; Cierra
+# SVG: llena el alto de la pantalla. Los textos usan las fuentes del sistema.
+Abre 'zas.svg'; $dy = [int]($P.Height / 4); $dx = [int]($dy * 4 / 3)
+$e = @((Punto ($mx - $dx) ($my - $dy)), (Punto ($mx + $dx) ($my - $dy)), (Punto ($mx - $dx) ($my + $dy)), (Punto ($mx + $dx) ($my + 12)))
+Exige ((Cerca $e[0] 255 0 0 1) -and (Cerca $e[1] 0 255 0 1) -and (Cerca $e[2] 0 0 255 1) -and (Cerca $e[3] 255 255 255 1)) "svg con sus colores: $e"
+$b = Captura ($mx + 10) ($my + 10) ($dx * 2 - 20) ($dy * 2 - 20); $negros = 0
+for ($y = 0; $y -lt $b.Height; $y += 3) { for ($x = 0; $x -lt $b.Width; $x += 3) { if ($b.GetPixel($x, $y).R -lt 60) { $negros++ } } }
+$parte = [Math]::Round(900 * $negros / $b.Width / $b.Height, 1); $b.Dispose()
+Exige ($parte -gt 4 -and $parte -lt 25) "svg con su texto: $parte % de tinta"; Cierra
 foreach ($f in 'mueve.gif', 'mueve.webp') { foreach ($intento in 1..3) {
   Abre $f; $vistos = @(); $reloj = [Diagnostics.Stopwatch]::StartNew(); $cambios = @()
   while ($reloj.ElapsedMilliseconds -lt 4200) {

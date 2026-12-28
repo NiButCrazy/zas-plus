@@ -4,7 +4,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 segundos=${1:-60}; shift
-blancos=("$@"); ((${#blancos[@]})) || blancos=(jpeg abrir animacion metadatos)
+blancos=("$@"); ((${#blancos[@]})) || blancos=(jpeg abrir animacion metadatos svg)
 docker build -q --target fuzz -t zas-fuzz tools >/dev/null || exit 1
 mkdir -p .cache/cargo .cache/fuzz fuzz/artifacts
 en() { docker run --rm --memory=3g --cpus="${CPUS:-2}" --user "$(id -u):$(id -g)" -v "$PWD:/src" -v "$PWD/.cache:/cache" -w /src zas-fuzz "$@"; }
@@ -12,7 +12,8 @@ CPUS=${CPUS_COMPILAR:-6} en cargo +nightly fuzz build --release || exit 1
 pids=()
 for b in "${blancos[@]}"; do
   mkdir -p ".cache/fuzz/$b"
-  en cargo +nightly fuzz run --release "$b" "/cache/fuzz/$b" "/src/fuzz/semillas/$b" -- -max_total_time="$segundos" \
+  dic=(); [[ -f fuzz/$b.dict ]] && dic=("-dict=/src/fuzz/$b.dict")
+  en cargo +nightly fuzz run --release "$b" "/cache/fuzz/$b" "/src/fuzz/semillas/$b" -- "${dic[@]}" -max_total_time="$segundos" \
     -timeout=20 -rss_limit_mb=2500 -max_len=65536 -print_final_stats=1 >".cache/fuzz/$b.txt" 2>&1 &
   pids+=($!)
 done

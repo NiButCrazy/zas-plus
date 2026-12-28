@@ -94,6 +94,7 @@ LangString T_NO_CIERRA ${LANG_ENGLISH} "Zas is still open. Close it and try agai
   !insertmacro ${ACCION} "heif" "HEIC"
   !insertmacro ${ACCION} "hif" "HEIC"
   !insertmacro ${ACCION} "avif" "AVIF"
+  !insertmacro ${ACCION} "svg" "SVG"
 !macroend
 
 !macro REGISTRAR EXT TIPO
