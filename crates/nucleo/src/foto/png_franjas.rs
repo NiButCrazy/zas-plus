@@ -37,9 +37,7 @@ pub(super) fn abrir(
     let mut lector = d.read_info().map_err(error)?;
     let info = lector.info();
     let (w, h) = (info.width as usize, info.height as usize);
-    if w * h > MAX_PIXELES {
-        return Err(Error::MuyGrande(w, h));
-    }
+    crate::validar_dimensiones(w, h)?;
     let canales = match lector.output_color_type() {
         (png::ColorType::Rgb, png::BitDepth::Eight) => 3,
         (png::ColorType::Rgba, png::BitDepth::Eight) => 4,

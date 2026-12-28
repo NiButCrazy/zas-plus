@@ -3,6 +3,19 @@
 use crate::Error;
 use std::io::{self, BufRead, Cursor, Read, Seek, SeekFrom};
 
+pub(crate) const MAX_PIXELES: usize = 256 * 1024 * 1024;
+
+/// Comprueba el tamaño del mapa que se va a decodificar, antes de reservar sus píxeles.
+pub fn validar_dimensiones(ancho: usize, alto: usize) -> Result<(), Error> {
+    if ancho == 0 || alto == 0 {
+        return Err(Error::Danada);
+    }
+    if ancho.saturating_mul(alto) > MAX_PIXELES {
+        return Err(Error::MuyGrande(ancho, alto));
+    }
+    Ok(())
+}
+
 /// Lo que está por hacerse, con los bytes que va a ocupar.
 #[derive(Clone, Copy)]
 pub enum Paso<'a> {
@@ -100,5 +113,27 @@ impl BufRead for Lector<'_> {
 impl Seek for Lector<'_> {
     fn seek(&mut self, a: SeekFrom) -> io::Result<u64> {
         self.datos.seek(a)
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn acepta_el_tope_de_pixeles_incluso_en_una_sola_fila() {
+        assert_eq!(validar_dimensiones(1, 1), Ok(()));
+        assert_eq!(validar_dimensiones(16384, 16384), Ok(()));
+        assert_eq!(validar_dimensiones(MAX_PIXELES, 1), Ok(()));
+    }
+
+    #[test]
+    fn rechaza_dimensiones_vacias_excesivas_o_que_desbordan() {
+        for (w, h) in [(0, 0), (0, 1), (1, 0)] {
+            assert_eq!(validar_dimensiones(w, h), Err(Error::Danada));
+        }
+        for (w, h) in [(MAX_PIXELES + 1, 1), (16384, 16385), (usize::MAX, 2)] {
+            assert_eq!(validar_dimensiones(w, h), Err(Error::MuyGrande(w, h)));
+        }
     }
 }

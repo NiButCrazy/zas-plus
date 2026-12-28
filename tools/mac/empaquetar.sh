@@ -4,11 +4,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 export MACOSX_DEPLOYMENT_TARGET=12.0
-cargo build --release -p zas-mac
+cargo build --locked --release -p zas-mac
 binario=target/release/zas-mac
 if [[ "${1:-}" == --repartir ]]; then
   rustup target add x86_64-apple-darwin aarch64-apple-darwin
-  for t in x86_64-apple-darwin aarch64-apple-darwin; do cargo build --release -p zas-mac --bin zas-mac --target $t; done
+  for t in x86_64-apple-darwin aarch64-apple-darwin; do cargo build --locked --release -p zas-mac --bin zas-mac --target $t; done
   binario=target/zas-universal
   lipo -create -output $binario target/{x86_64,aarch64}-apple-darwin/release/zas-mac
 fi

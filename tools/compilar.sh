@@ -17,10 +17,10 @@ lanzar() {
     -v "$PWD:/src" -v "$PWD/.cache:/cache" zas-compilar "$@" >"$registro/$nombre" 2>&1 &
   tareas[$nombre]=$!
 }
-lanzar compilar cargo build --release --target $W -p zas -p medidor
+lanzar compilar cargo build --locked --release --target $W -p zas -p medidor
 if [[ "${1:-}" == --pruebas ]]; then
-  lanzar pruebas cargo test --release -p zas-nucleo
-  lanzar clippy cargo clippy --target $W --workspace -- -D warnings
+  lanzar pruebas cargo test --locked --release -p zas-nucleo
+  lanzar clippy cargo clippy --locked --target $W --workspace -- -D warnings
   lanzar formato cargo fmt --all --check
 fi
 fallo=0

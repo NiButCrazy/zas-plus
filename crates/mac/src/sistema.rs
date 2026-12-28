@@ -6,8 +6,6 @@ use objc2_core_graphics::*;
 use objc2_image_io::*;
 use zas_nucleo::{DelSistema, Error, Formato, Mapa, Orientacion, Permiso, icc_de_heif, reservar};
 
-const MAX_PIXELES: usize = 256 * 1024 * 1024;
-
 pub fn abrir(datos: &[u8], formato: Formato, permiso: Permiso) -> Result<DelSistema, Error> {
     // Los hilos del cargador no tienen quien suelte lo que ImageIO deja para después.
     autoreleasepool(|_| {
@@ -21,12 +19,7 @@ pub fn abrir(datos: &[u8], formato: Formato, permiso: Permiso) -> Result<DelSist
         // Todavía no la decodifica: solo leyó de qué tamaño es.
         let imagen = unsafe { fuente.image_at_index(cual, None) }.ok_or(Error::Danada)?;
         let (ancho, alto) = (CGImage::width(Some(&imagen)), CGImage::height(Some(&imagen)));
-        if ancho == 0 || alto == 0 {
-            return Err(Error::Danada);
-        }
-        if ancho.saturating_mul(alto) > MAX_PIXELES {
-            return Err(Error::MuyGrande(ancho, alto));
-        }
+        zas_nucleo::validar_dimensiones(ancho, alto)?;
         reservar(permiso, ancho * alto * 4, (ancho, alto))?;
         let opaca = matches!(
             CGImage::alpha_info(Some(&imagen)),

@@ -12,7 +12,6 @@ use zas_nucleo::{DelSistema, Error, Formato, Mapa, Orientacion, Permiso, icc_de_
 
 /// Está la extensión de HEIF, pero no el códec de video que usa por dentro.
 const SIN_TRANSFORMADOR: HRESULT = HRESULT(0xC00D_5212_u32 as i32);
-const MAX_PIXELES: u64 = 256 * 1024 * 1024;
 
 /// Windows la entrega ya derecha, pero con los colores del archivo.
 pub fn abrir(
@@ -61,10 +60,8 @@ fn decodificar(datos: &[u8], permiso: Permiso) -> std::result::Result<Mapa, Fall
         let cuadro = lector.GetFrame(0)?;
         let (mut w, mut h) = (0, 0);
         cuadro.GetSize(&mut w, &mut h)?;
-        if w as u64 * h as u64 > MAX_PIXELES {
-            return Err(Fallo::Zas(Error::MuyGrande(w as usize, h as usize)));
-        }
         let (ancho, alto) = (w as usize, h as usize);
+        zas_nucleo::validar_dimensiones(ancho, alto).map_err(Fallo::Zas)?;
         reservar(permiso, ancho * alto * 4, (ancho, alto)).map_err(Fallo::Zas)?;
         let c = fabrica.CreateFormatConverter()?;
         c.Initialize(
