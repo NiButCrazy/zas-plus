@@ -1,10 +1,8 @@
 use crate::color::Perfil;
 use crate::paralelo::{self, Ajuste};
+use crate::permiso::MAX_PIXELES;
 use crate::{Error, Mapa, Paso, Permiso, encajar, reducir, reservar};
 use turbojpeg::{Colorspace, Decompressor, Image, PixelFormat, ScalingFactor, Subsamp};
-
-/// Tope de píxeles que se aceptan decodificar, para que un archivo malicioso no agote la memoria.
-pub const MAX_PIXELES: usize = 256 * 1024 * 1024;
 
 /// Qué reducciones puede usar el decodificador.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -57,7 +55,7 @@ pub fn decodificar(
 
     let (ancho, alto) = (factor.scale(original.0), factor.scale(original.1));
     // Un progresivo se arma entero en memoria, por más que se pida reducido.
-    let enteros = if cabecera.is_progressive { original.0 * original.1 } else { 0 };
+    let enteros = if cabecera.is_progressive { original.0.saturating_mul(original.1) } else { 0 };
     if ancho.saturating_mul(alto).max(enteros) > MAX_PIXELES {
         return Err(Error::MuyGrande(original.0, original.1));
     }

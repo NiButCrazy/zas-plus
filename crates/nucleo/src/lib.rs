@@ -23,7 +23,7 @@ pub use foto::{DelSistema, Error, Etapas, Formato, Foto, abrir, nucleos, usar_si
 pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;
-pub use permiso::{Parte, Paso, Permiso, reservar};
+pub use permiso::{Parte, Paso, Permiso, reservar, validar_dimensiones};
 pub use vista::{Rectangulo, Vista};
 
 /// Imagen en memoria, 4 bytes por píxel (BGRX), filas contiguas de arriba hacia abajo.

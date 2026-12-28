@@ -1,9 +1,8 @@
 //! GIF, WebP y PNG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
-use crate::foto::{a_mapa, a_salvo, apoyar, limites};
-use crate::jpeg::MAX_PIXELES;
-use crate::{Error, Mapa};
+use crate::foto::{a_mapa, a_salvo, apoyar, leer, limites};
+use crate::{Error, Mapa, validar_dimensiones};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::error::{LimitError, LimitErrorKind};
 use image::{AnimationDecoder, Frame, Frames, ImageDecoder, ImageError, ImageFormat, guess_format};
@@ -106,7 +105,7 @@ pub fn cuadros(datos: &[u8]) -> Result<(Frames<'_>, Option<Perfil>), Error> {
     /// El de WebP no controla el tamaño por su cuenta.
     fn medida(d: &impl ImageDecoder) -> image::ImageResult<()> {
         let (w, h) = d.dimensions();
-        if w as usize * h as usize > MAX_PIXELES {
+        if validar_dimensiones(w as usize, h as usize).is_err() {
             let e = LimitErrorKind::DimensionError;
             return Err(ImageError::Limits(LimitError::from_kind(e)));
         }
@@ -142,7 +141,7 @@ fn reproducir(
     fondo: [u8; 3],
     avisar: impl Fn(),
 ) -> Result<(), Error> {
-    let datos = std::fs::read(ruta).map_err(|e| Error::Lectura(e.to_string()))?;
+    let datos = leer(&ruta, &|_| !c.estado().parar)?;
     let mut toca = Instant::now();
     loop {
         // Cada vuelta decodifica de nuevo: guardar todo podría ocupar gigas.
@@ -226,6 +225,16 @@ mod pruebas {
 
     const ROJO: [u8; 4] = [255, 0, 0, 255];
     const VERDE: [u8; 4] = [0, 255, 0, 255];
+
+    #[test]
+    fn una_animacion_detenida_no_inicia_la_lectura_de_cuadros() {
+        let ruta = poner("detenida.gif", &gif(&[ROJO, VERDE], 40));
+        let c = Compartido::default();
+        c.estado().parar = true;
+        let r = reproducir(&c, ruta.clone(), [0; 3], || panic!("no debe avisar"));
+        std::fs::remove_file(ruta).unwrap();
+        assert_eq!(r, Err(Error::Cancelada));
+    }
 
     #[test]
     fn repite_los_cuadros_en_orden_y_a_su_ritmo() {

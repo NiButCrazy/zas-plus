@@ -1,7 +1,7 @@
 use crate::animacion::{paleta_cortada, puede_moverse};
 use crate::color::{Perfil, heif_cortado, icc_de_jpeg};
-use crate::jpeg::{self, Factores, MAX_PIXELES};
-use crate::permiso::{Lector, siempre};
+use crate::jpeg::{self, Factores};
+use crate::permiso::{Lector, MAX_PIXELES, siempre, validar_dimensiones};
 use crate::{Mapa, Orientacion, Paso, Permiso, encajar, reducir, reservar};
 use image::{ColorType, DynamicImage, ImageDecoder, ImageReader, Limits, RgbaImage};
 use std::io::Read;
@@ -128,16 +128,24 @@ fn preparar(
         .map_err(|e| if permiso(Paso::Seguir) { e } else { Error::Cancelada })
 }
 
-fn leer(ruta: &Path, permiso: Permiso) -> Result<Vec<u8>, Error> {
-    /// Ninguna foto de las que se aceptan pesa esto.
-    const MAX_ARCHIVO: u64 = 2 << 30;
-    let error = |e: std::io::Error| match e.kind() {
+const MAX_ARCHIVO: u64 = 2 << 30;
+
+fn error_lectura(e: std::io::Error) -> Error {
+    match e.kind() {
         std::io::ErrorKind::NotFound => Error::NoEsta,
         std::io::ErrorKind::PermissionDenied => Error::SinPermiso,
         _ => Error::Lectura(e.to_string()),
-    };
-    let archivo = std::fs::File::open(ruta).map_err(error)?;
-    let largo = archivo.metadata().map_err(error)?.len();
+    }
+}
+
+/// Tanto la foto inicial como la reproducción vuelven a comprobar el tamaño al abrir.
+pub(crate) fn leer(ruta: &Path, permiso: Permiso) -> Result<Vec<u8>, Error> {
+    let archivo = std::fs::File::open(ruta).map_err(error_lectura)?;
+    let largo = archivo.metadata().map_err(error_lectura)?.len();
+    leer_datos(archivo, largo, permiso)
+}
+
+fn leer_datos(mut archivo: impl Read, largo: u64, permiso: Permiso) -> Result<Vec<u8>, Error> {
     if largo > MAX_ARCHIVO {
         return Err(Error::Danada);
     }
@@ -145,8 +153,13 @@ fn leer(ruta: &Path, permiso: Permiso) -> Result<Vec<u8>, Error> {
         return Err(Error::Cancelada);
     }
     let mut datos = Vec::new();
-    datos.try_reserve_exact(largo as usize).map_err(|e| error(e.into()))?;
-    archivo.take(MAX_ARCHIVO).read_to_end(&mut datos).map_err(error)?;
+    datos.try_reserve_exact(largo as usize).map_err(|e| error_lectura(e.into()))?;
+    // El archivo puede cambiar mientras se espera el permiso. No agrandar el vector
+    // ni entregar una lectura parcial. El byte de comprobación queda fuera del vector.
+    archivo.by_ref().take(largo).read_to_end(&mut datos).map_err(error_lectura)?;
+    if datos.len() as u64 != largo || archivo.read(&mut [0]).map_err(error_lectura)? != 0 {
+        return Err(Error::Danada);
+    }
     Ok(datos)
 }
 
@@ -247,9 +260,7 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
     let mut d = lector.into_decoder().map_err(error)?;
     let (w, h) = d.dimensions();
     let original = (w as usize, h as usize);
-    if original.0 * original.1 > MAX_PIXELES {
-        return Err(Error::MuyGrande(original.0, original.1));
-    }
+    validar_dimensiones(original.0, original.1)?;
     let orientacion =
         d.orientation().map_or(Orientacion::NORMAL, |o| Orientacion::nueva(o.to_exif() as u32));
     let icc = d.icc_profile().ok().flatten();
@@ -346,6 +357,31 @@ mod pruebas {
         let ruta = std::env::temp_dir().join(format!("zas-{}-{nombre}", std::process::id()));
         std::fs::write(&ruta, datos).unwrap();
         ruta
+    }
+
+    #[test]
+    fn lee_solo_el_tamano_autorizado() {
+        let datos = b"foto";
+        let permiso = |p: Paso| matches!(p, Paso::Leer(4));
+        assert_eq!(leer_datos(&datos[..], 4, &permiso).unwrap(), &datos[..]);
+        let mut entrada = Cursor::new(datos);
+        assert_eq!(leer_datos(&mut entrada, 3, &permiso), Err(Error::Cancelada));
+        assert_eq!(entrada.position(), 0);
+    }
+
+    #[test]
+    fn el_tope_del_archivo_se_aplica_antes_de_reservar() {
+        let nunca = |_: Paso| -> bool { panic!("no debe pedir memoria") };
+        assert_eq!(leer_datos(&[][..], MAX_ARCHIVO + 1, &nunca), Err(Error::Danada));
+        assert_eq!(leer_datos(&[][..], MAX_ARCHIVO, &|_| false), Err(Error::Cancelada));
+    }
+
+    #[test]
+    fn rechaza_cambios_de_tamano_sin_leer_el_resto() {
+        let mut crece = Cursor::new(b"abcdef");
+        assert_eq!(leer_datos(&mut crece, 2, &siempre), Err(Error::Danada));
+        assert_eq!(crece.position(), 3);
+        assert_eq!(leer_datos(&b"ab"[..], 3, &siempre), Err(Error::Danada));
     }
 
     /// 40×20: mitad izquierda roja, mitad derecha azul.
