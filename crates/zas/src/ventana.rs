@@ -82,20 +82,28 @@ fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 /// abre una ventana, y hacen esperar a la foto: se midieron más de 100 ms por uno solo. Windows
 /// permite rechazarlos, pero solo antes de crear la primera ventana.
 fn rechazar_intrusos() {
-    let politica = 1u32; // DisableExtensionPoints
-    // Si Windows no lo acepta, Zas funciona igual, solo que más lento.
+    // DisableExtensionPoints. Si Windows no lo acepta, Zas funciona igual, solo que más lento.
+    politica(ProcessExtensionPointDisablePolicy, 1);
+}
+
+/// Lo que carguen Windows y sus componentes dentro de Zas sale de System32: ni de la carpeta del
+/// programa, que puede ser la de descargas, ni de la de las fotos.
+fn solo_bibliotecas_del_sistema() {
+    dinamico::solo_del_sistema();
+    // Windows reenvía algunas funciones a otra biblioteca, que busca por su cuenta. Las tres reglas:
+    // nada de la red (1), nada escrito por un programa de baja confianza (2) y System32 primero (4).
+    politica(ProcessImageLoadPolicy, 1 | 2 | 4);
+}
+
+fn politica(cual: PROCESS_MITIGATION_POLICY, valor: u32) {
     unsafe {
-        _ = SetProcessMitigationPolicy(
-            ProcessExtensionPointDisablePolicy,
-            (&raw const politica).cast(),
-            size_of_val(&politica),
-        );
+        _ = SetProcessMitigationPolicy(cual, (&raw const valor).cast(), size_of_val(&valor));
     }
 }
 
 pub fn ejecutar() {
     marcar("inicio");
-    dinamico::solo_del_sistema();
+    solo_bibliotecas_del_sistema();
     rechazar_intrusos();
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);

@@ -153,6 +153,7 @@ foreach ($modo in '', '--pintor traslucido', '--efecto 200') {
   $h = Espera; Start-Sleep -Milliseconds 2500
   $todas = (Get-Process zas).Modules | ForEach-Object FileName
   $ajenas = $todas | Where-Object { $_ -like "$portatil\*.dll" }
+  if ($ajenas) { Write-Host ($todas -join "`n") }
   Exige ($todas.Count -gt 5 -and -not $ajenas) "sin bibliotecas de su carpeta [$modo], $($todas.Count) cargadas: $($ajenas -join ', ')"
   Exige (Cerca (Punto $mx $my) 255 0 0) "la foto se ve igual [$modo]"
   Cierra

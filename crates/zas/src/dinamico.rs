@@ -29,8 +29,7 @@ pub fn funcion(dll: PCWSTR, nombre: PCSTR) -> Result<Funcion> {
     }
 }
 
-/// Lo que carguen Windows y sus componentes dentro de Zas también sale de System32: ni la carpeta del
-/// programa, que puede ser la de descargas, ni la de las fotos.
+/// Cambia dónde se busca una biblioteca cuando quien la pide no lo aclara.
 pub fn solo_del_sistema() {
     unsafe { _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
 }
