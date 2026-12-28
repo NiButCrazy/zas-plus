@@ -307,7 +307,7 @@ instalador() {
   ls "$dir"
   for f in zas.exe LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || echo "FALLA: falta $f"; done
   local c='HKCU\Software\Classes' x
-  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP heic:HEIC hif:HEIC avif:AVIF; do
+  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP heic:HEIC hif:HEIC avif:AVIF svg:SVG; do
     valor abrir-con "$c\\.${x%:*}\\OpenWithProgids" "Zas.${x#*:}" "Zas.${x#*:}"
     valor capacidad 'HKCU\Software\Zas\Capabilities\FileAssociations' ".${x%:*}" "Zas.${x#*:}"
     valor orden "$c\\Zas.${x#*:}\\shell\\open\\command" - '\zas.exe" "%1"'
