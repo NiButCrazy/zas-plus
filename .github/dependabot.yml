@@ -1,0 +1,33 @@
+# PR automáticos cuando sale una versión nueva de lo que usa Zas. Nada se integra solo.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: America/Costa_Rica
+    open-pull-requests-limit: 3
+    allow:
+      - dependency-type: direct
+      # Trae adentro libjpeg-turbo. Llega por turbojpeg, así que hay que nombrarla.
+      - dependency-name: turbojpeg-sys
+        dependency-type: all
+    groups:
+      # Aparte del resto: el código en C que abre archivos ajenos. Antes de integrar, además de lo
+      # que corre solo: `tools/fuzz.sh 60 jpeg abrir`.
+      decodificadores-nativos:
+        patterns: ["turbojpeg*", "libwebp-sys"]
+      menores:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: America/Costa_Rica
+    groups:
+      acciones:
+        patterns: ["*"]
