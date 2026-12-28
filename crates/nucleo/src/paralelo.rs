@@ -305,6 +305,11 @@ impl Turbo {
         ancho: usize,
         salida: &mut [u8],
     ) -> Option<()> {
+        // Para la biblioteca, un recorte de alto 0 llega hasta el final de la foto: escribiría pasado
+        // el final de `salida`.
+        if salida.is_empty() || !salida.len().is_multiple_of(ancho * 4) {
+            return None;
+        }
         let bien = |r: i32| (r == 0).then_some(());
         let (jpeg, largo) = (f.jpeg.as_ptr(), f.jpeg.len() as _);
         let region = raw::tjregion {
@@ -1224,6 +1229,28 @@ mod pruebas {
         let i = Image { pixels, width: w, pitch: w * 4, height: h, format: PixelFormat::BGRX };
         d.decompress(jpeg, i).ok()?;
         Some(v)
+    }
+
+    #[test]
+    fn solo_decodifica_filas_enteras_y_al_menos_una() {
+        let (ancho, alto) = (64, 48);
+        let jpeg = comprimir((ancho, alto), raw::TJSAMP_TJSAMP_444, 80, &[]);
+        let f = Franja { jpeg, alto, sobran: 0 };
+        // Mide lo que la foto entera: si algo se escribe de más, queda adentro y se nota.
+        let decodificar = |largo: usize| {
+            let mut v = vec![7u8; ancho * alto * 4];
+            let salida = &mut v[..largo];
+            let r = Turbo::nuevo().decodificar(&f, ScalingFactor::ONE, 8, ancho, salida);
+            (r, v)
+        };
+        for largo in [0, 1, ancho * 4 - 1, ancho * 4 + 1] {
+            let (r, v) = decodificar(largo);
+            assert!(v.iter().all(|&b| b == 7), "con {largo} bytes no debe escribir nada");
+            assert_eq!(r, None, "{largo} bytes");
+        }
+        let (r, v) = decodificar(ancho * 4 * 8);
+        assert_eq!(r, Some(()));
+        assert!(v[ancho * 4 * 8..].iter().all(|&b| b == 7), "escribe solo las filas pedidas");
     }
 
     const SUBMUESTREOS: [raw::TJSAMP; 5] = [
