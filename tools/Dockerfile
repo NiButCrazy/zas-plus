@@ -1,5 +1,6 @@
 # Entorno para compilar Zas hacia Windows desde Linux y probarlo con Wine.
-FROM rust:1-trixie AS compilar
+# Las huellas fijan qué imagen se usa; Dependabot propone las nuevas.
+FROM rust:1-trixie@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS compilar
 RUN apt-get update && apt-get install -y --no-install-recommends \
       gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 cmake nasm \
     && rm -rf /var/lib/apt/lists/*
@@ -10,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends nsis python3 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 
-FROM debian:trixie-slim AS probar
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS probar
 RUN apt-get update && apt-get install -y --no-install-recommends \
       wine wine64 xvfb xauth libgl1-mesa-dri libglx-mesa0 libegl1 imagemagick xdotool fonts-dejavu-core libxcomposite1 \
     && rm -rf /var/lib/apt/lists/*

@@ -2,7 +2,8 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /
+    # El fuzz tiene su propio Cargo.lock.
+    directories: ["/", "/fuzz"]
     schedule:
       interval: weekly
       day: monday
@@ -22,6 +23,15 @@ updates:
       menores:
         patterns: ["*"]
         update-types: [minor, patch]
+  - package-ecosystem: docker
+    directory: /tools
+    schedule:
+      interval: monthly
+      time: "09:00"
+      timezone: America/Costa_Rica
+    groups:
+      imagenes:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

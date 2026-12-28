@@ -24,7 +24,8 @@ if [[ "${1:-}" == --repartir ]]; then
   python3 tools/licencias.py zas-mac aarch64-apple-darwin "$app/Contents/Resources/LICENCIAS.txt"
   cp LICENSE "$app/Contents/Resources/"
 fi
-codesign --force --sign - "$app"
+# Con el modo reforzado, macOS no deja que otros programas inyecten bibliotecas ni cambien su código.
+codesign --force --options runtime --sign - "$app"
 [[ "${1:-}" == --repartir ]] || exit 0
 
 # El mínimo del plist también tiene que valer para las dos mitades del ejecutable.
