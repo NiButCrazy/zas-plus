@@ -13,6 +13,8 @@ pub mod marca;
 mod orientacion;
 mod paralelo;
 mod permiso;
+#[cfg(all(windows, target_env = "gnu"))]
+mod pila;
 mod vista;
 
 pub use animacion::Animacion;
@@ -24,6 +26,8 @@ pub use galeria::{EXTENSIONES, Galeria};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;
 pub use permiso::{Parte, Paso, Permiso, reservar, validar_dimensiones};
+#[cfg(all(windows, target_env = "gnu"))]
+pub use pila::proteger_la_pila;
 pub use vista::{Rectangulo, Vista};
 
 /// Imagen en memoria, 4 bytes por píxel (BGRX), filas contiguas de arriba hacia abajo.

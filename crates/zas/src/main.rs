@@ -38,6 +38,8 @@ mod ventana;
 
 #[cfg(windows)]
 fn main() {
+    #[cfg(target_env = "gnu")]
+    zas_nucleo::proteger_la_pila();
     zas_nucleo::usar_sistema(sistema::abrir);
     ventana::ejecutar();
 }
