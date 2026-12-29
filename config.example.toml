@@ -15,6 +15,9 @@ opening_effect = false
 # 是否启用缩放过渡动画
 zoom_animation = true
 
+# 是否根据尺寸自动放大小图（默认开启）
+auto_zoom = true
+
 [background]
 # 背景颜色，格式为 #RRGGBB
 color = "#16181D"

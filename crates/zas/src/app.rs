@@ -359,7 +359,11 @@ impl App {
                 let ruta = ruta.to_path_buf();
                 if !misma {
                     self.zoom_animation = None;
-                    self.vista = Vista::nueva(self.tamano, foto.original);
+                    self.vista = Vista::nueva_con_auto(
+                        self.tamano,
+                        foto.original,
+                        preferencias::auto_zoom(),
+                    );
                     ventana::titular(self.hwnd, &ruta);
                 }
                 // Si solo cambió el tamaño de la ventana, la versión completa sigue sirviendo.
@@ -591,7 +595,11 @@ impl App {
                 .and_then(|(c, gpu)| subir_girado(gpu, c, m.giro))
                 .map_or(Completa::No, Completa::Lista);
             self.zoom_animation = None;
-            self.vista = Vista::nueva(self.tamano, m.foto.original);
+            self.vista = Vista::nueva_con_auto(
+                self.tamano,
+                m.foto.original,
+                preferencias::auto_zoom(),
+            );
         }
         self.pedir();
         self.pintar();
@@ -619,7 +627,12 @@ impl App {
     }
 
     pub fn ajustar(&mut self) {
-        self.escalar(0.0, None);
+        if self.mostrada.is_none() {
+            return;
+        }
+        let mut target = self.vista;
+        target.ajustar();
+        self.start_zoom_animation(target);
     }
 
     fn escalar(&mut self, escala: f64, punto: Option<(f64, f64)>) {
@@ -647,8 +660,12 @@ impl App {
             self.pintar();
             return;
         }
-        if self.vista == target {
+        if self.vista == target
+            || (self.vista.escala() == target.escala()
+                && self.vista.rectangulo() == target.rectangulo())
+        {
             self.zoom_animation = None;
+            self.vista = target;
             self.rotular(porcentaje(self.vista.escala()));
             self.pintar();
             return;
@@ -684,7 +701,11 @@ impl App {
 
     /// `true` si hay algo que arrastrar.
     pub fn arrastrable(&self) -> bool {
-        self.mostrada.is_some() && !self.vista.esta_ajustada()
+        if self.mostrada.is_none() {
+            return false;
+        }
+        let (_, _, width, height) = self.vista.rectangulo();
+        width > self.tamano.0 as f64 + 0.5 || height > self.tamano.1 as f64 + 0.5
     }
 
     pub fn arrastrar(&mut self, dx: i32, dy: i32) {
@@ -904,12 +925,28 @@ impl App {
         Some(compose_checkerboard(mapa, offset_x, offset_y))
     }
 
+    /// 按当前视图的目标显示尺寸准备开屏动画图，保持小图自动缩放的像素效果。
+    fn mapa_para_escala(&self, mapa: &Mapa) -> Option<Mapa> {
+        if self.vista.escala() <= 1.0 {
+            return None;
+        }
+        let (_, _, width, height) = self.vista.rectangulo();
+        let target_w = width.round().max(1.0) as usize;
+        let target_h = height.round().max(1.0) as usize;
+        if (target_w, target_h) == (mapa.ancho, mapa.alto) {
+            return None;
+        }
+        Some(gdi::scale_nearest(mapa, target_w, target_h))
+    }
+
     /// Deja listo el efecto para que lo haga el compositor, si puede.
     fn despegar(&mut self) -> Option<Duration> {
         let (dura, desde) = self.opciones.efecto?;
         let vuelo = self.vuelo(dura, desde).en_ventana();
         let fondo = self.fondo();
-        let mapa = &self.mostrada.as_ref()?.foto.mapa;
+        let base = &self.mostrada.as_ref()?.foto.mapa;
+        let escalado = self.mapa_para_escala(base);
+        let mapa = escalado.as_ref().unwrap_or(base);
         let ancho = (vuelo.area.right - vuelo.area.left) as usize;
         let alto = (vuelo.area.bottom - vuelo.area.top) as usize;
         let compuesto = self.mapa_para_vuelo(mapa, (ancho, alto));
@@ -921,7 +958,9 @@ impl App {
     fn volar_sin_gpu(&self) -> Option<apertura::Apertura> {
         let (dura, desde) = self.opciones.efecto?;
         let vuelo = self.vuelo(dura, desde);
-        let mapa = &self.mostrada.as_ref()?.foto.mapa;
+        let base = &self.mostrada.as_ref()?.foto.mapa;
+        let escalado = self.mapa_para_escala(base);
+        let mapa = escalado.as_ref().unwrap_or(base);
         let ancho = (vuelo.area.right - vuelo.area.left) as usize;
         let alto = (vuelo.area.bottom - vuelo.area.top) as usize;
         let compuesto = self.mapa_para_vuelo(mapa, (ancho, alto));
@@ -946,7 +985,8 @@ impl App {
         self.visible = true;
         if std::mem::take(&mut self.tapada) {
             let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
-            if adelanto::terminar(mapa, self.tamano)
+            if self.vista.escala() <= 1.0
+                && adelanto::terminar(mapa, self.tamano)
                 && let Some(m) = mapa
             {
                 gdi::pintar_barras(self.hwnd, self.tamano, (m.ancho, m.alto), self.fondo().0);
@@ -1020,9 +1060,28 @@ impl App {
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
         let Some(gpu) = &mut self.gpu else {
-            let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
-            // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
-            let mapa = mapa.filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
+            let base = self
+                .mostrada
+                .as_ref()
+                .map(|m| &m.foto.mapa)
+                // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
+                .filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
+            let escalado = base.and_then(|m| {
+                if self.vista.escala() <= 1.0 {
+                    return None;
+                }
+                let (_, _, width, height) = self.vista.rectangulo();
+                let target_w = width.round().max(1.0) as usize;
+                let target_h = height.round().max(1.0) as usize;
+                if (target_w, target_h) == (m.ancho, m.alto)
+                    || target_w > self.tamano.0
+                    || target_h > self.tamano.1
+                {
+                    return None;
+                }
+                Some(gdi::scale_nearest(m, target_w, target_h))
+            });
+            let mapa = escalado.as_ref().or(base);
             gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0, alpha_background);
             return false;
         };
@@ -1040,7 +1099,9 @@ impl App {
             let (w, h) = (mapa.ancho, mapa.alto);
             let a_medida = (w, h)
                 == encajar(m.foto.original.0, m.foto.original.1, self.tamano.0, self.tamano.1);
-            foto = if self.vista.esta_ajustada() && a_medida {
+            let aligned =
+                self.vista.esta_ajustada() && a_medida && self.vista.escala() <= 1.0;
+            foto = if aligned {
                 // Píxel por píxel, en el mismo lugar donde la dejó GDI.
                 let x = (self.tamano.0 - w) / 2;
                 let y = (self.tamano.1 - h) / 2;

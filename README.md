@@ -70,7 +70,8 @@
 - 右键菜单新增「设置」：使用系统默认程序打开当前使用的 `config.toml`；`--config` 指定的文件不存在时会先按默认模板创建，`--no-config` 时不打开并提示。
 - 命令行支持 `--reset`：将 `config.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 下保存的窗口状态（以及旧版设置值），执行后直接退出，不打开窗口。
 - 示例配置见仓库根目录的 `config.example.toml`。
-- `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时缩放立即生效。
+- `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时为梯度式缩放。
+- `auto_zoom`（默认 `true`）：是否根据图片尺寸自动放大小图；按短边放大到约 512px（最高 3200%，且不超过窗口可显示范围），按 `0` 或双击回到自动适应视图，仍可继续缩回 100%。
 
 #### 注册表状态
 
@@ -80,7 +81,7 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 

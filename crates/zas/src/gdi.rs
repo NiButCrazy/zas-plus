@@ -24,6 +24,35 @@ pub fn pintar(
     }
 }
 
+/// 最近邻缩放位图，供 GDI 首帧和开屏动画按目标显示尺寸绘制。
+pub fn scale_nearest(source: &Mapa, width: usize, height: usize) -> Mapa {
+    if (width, height) == (source.ancho, source.alto) {
+        return Mapa {
+            ancho: source.ancho,
+            alto: source.alto,
+            bgrx: source.bgrx.clone(),
+        };
+    }
+    let width = width.max(1);
+    let height = height.max(1);
+    let mut bgrx = vec![0u8; width * height * 4];
+    for y in 0..height {
+        let source_y = (y * source.alto / height).min(source.alto - 1);
+        let source_row = &source.bgrx[source_y * source.ancho * 4..][..source.ancho * 4];
+        let dest_row = &mut bgrx[y * width * 4..][..width * 4];
+        if width == source.ancho {
+            dest_row.copy_from_slice(source_row);
+        } else {
+            for x in 0..width {
+                let source_x = (x * source.ancho / width).min(source.ancho - 1);
+                let start = source_x * 4;
+                dest_row[x * 4..x * 4 + 4].copy_from_slice(&source_row[start..start + 4]);
+            }
+        }
+    }
+    Mapa { ancho: width, alto: height, bgrx }
+}
+
 /// Lo que queda alrededor de una foto de tamaño `foto`.
 pub fn pintar_barras(
     hwnd: HWND,
