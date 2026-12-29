@@ -5,6 +5,7 @@ use crate::preferencias::Aspecto;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result, w};
+use zas_nucleo::AlphaMode;
 use zas_nucleo::marca::TINTA;
 
 #[derive(Clone, Copy)]
@@ -15,6 +16,7 @@ pub enum Accion {
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
+    AlphaMode(AlphaMode),
     Idioma(Idioma),
     Configuracion,
     Cerrar,
@@ -26,12 +28,20 @@ pub struct Estado {
     pub hay_foto: bool,
     pub completa: bool,
     pub aspecto: Aspecto,
+    pub alpha_mode: AlphaMode,
     pub idioma: Idioma,
 }
 
 // En el mismo orden que sus nombres en `Textos`.
 const TRANSPARENCIAS: [u8; 5] = [0, 20, 40, 60, 80];
 const COLORES: [[u8; 3]; 4] = [TINTA, [0; 3], [0x80; 3], [0xFF; 3]];
+const ALPHA_MODES: [AlphaMode; 5] = [
+    AlphaMode::Checkerboard,
+    AlphaMode::White,
+    AlphaMode::Black,
+    AlphaMode::IgnoreAlpha,
+    AlphaMode::BackgroundColor,
+];
 
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
 pub fn elegir(hwnd: HWND, donde: POINT, e: &Estado) -> Option<Accion> {
@@ -79,6 +89,10 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     let propio = !COLORES.contains(&e.aspecto.color);
     renglon(s, t.otro_color, propio, Accion::OtroColor)?;
+    let s = submenu(t.alpha_background)?;
+    for (texto, mode) in t.alpha_backgrounds.into_iter().zip(ALPHA_MODES) {
+        renglon(s, texto, e.alpha_mode == mode, Accion::AlphaMode(mode))?;
+    }
     let s = submenu(t.idioma)?;
     for i in Idioma::OPCIONES {
         renglon(s, idioma::nombre(i), e.idioma == i, Accion::Idioma(i))?;

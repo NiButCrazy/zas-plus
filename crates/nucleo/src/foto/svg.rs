@@ -4,7 +4,7 @@
 //! ni programas. Un SVG malicioso puede pedir mucho trabajo con poco texto; por eso, antes de dibujar
 //! se calcula cuánta memoria va a hacer falta.
 
-use super::Error;
+use super::{AlphaBackground, AlphaMode, Error};
 use crate::{Mapa, Paso, Permiso, encajar};
 use resvg::tiny_skia::{PixmapMut, Transform};
 use resvg::usvg::{
@@ -51,7 +51,7 @@ pub(super) fn es(datos: &[u8]) -> bool {
 pub(super) fn abrir(
     datos: &[u8],
     destino: (usize, usize),
-    fondo: [u8; 3],
+    background: AlphaBackground,
     hilos: usize,
     permiso: Permiso,
 ) -> Result<(Mapa, (usize, usize)), Error> {
@@ -70,7 +70,9 @@ pub(super) fn abrir(
         let cancelar = &cancelar;
         std::thread::Builder::new()
             .stack_size(PILA_LARGA)
-            .spawn_scoped(s, move || _ = tx.send(dibujar(texto, destino, fondo, hilos, cancelar)))
+            .spawn_scoped(s, move || {
+                _ = tx.send(dibujar(texto, destino, background, hilos, cancelar))
+            })
             .map_err(|e| Error::Lectura(e.to_string()))?;
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
@@ -139,7 +141,7 @@ fn leer(texto: &str, nivel: u8, gasto: &Gasto) -> Result<Tree, Error> {
 fn dibujar(
     texto: &str,
     destino: (usize, usize),
-    fondo: [u8; 3],
+    background: AlphaBackground,
     hilos: usize,
     cancelar: &AtomicBool,
 ) -> Result<(Mapa, (usize, usize)), Error> {
@@ -168,7 +170,6 @@ fn dibujar(
     };
 
     let mut mapa = Mapa { ancho, alto, bgrx: vec![0; ancho * alto * 4] };
-    let tinta = Mutex::new(Tinta::default());
     por_partes(&mut mapa, filas, hilos, |y, pixeles| {
         if cancelar.load(Relaxed) {
             return;
@@ -176,14 +177,13 @@ fn dibujar(
         let filas = pixeles.len() / ancho / 4;
         let mut lienzo = PixmapMut::from_bytes(pixeles, ancho as u32, filas as u32).unwrap();
         resvg::render(&arbol, ts.post_translate(0.0, -(y as f32)), &mut lienzo);
-        let t = Tinta::contar(pixeles);
-        tinta.lock().unwrap().sumar(t);
     });
     if cancelar.load(Relaxed) {
         return Err(Error::Cancelada);
     }
-    let fondo = tinta.into_inner().unwrap().papel(fondo);
-    por_partes(&mut mapa, filas, hilos, |_, pixeles| apoyar(pixeles, fondo));
+    por_partes(&mut mapa, filas, hilos, |_, pixeles| {
+        apoyar_parte(pixeles, background);
+    });
     Ok((mapa, original))
 }
 
@@ -205,59 +205,46 @@ fn por_partes(m: &mut Mapa, filas: usize, hilos: usize, hacer: impl Fn(usize, &m
     });
 }
 
-/// Cuánto cubre el dibujo y de qué color es, para elegir sobre qué se apoya.
-#[derive(Default)]
-struct Tinta {
-    transparente: bool,
-    total: u64,
-    blanca: u64,
-}
-
-impl Tinta {
-    fn contar(pixeles: &[u8]) -> Self {
-        let mut t = Self::default();
-        for p in pixeles.as_chunks::<4>().0 {
-            let a = p[3] as u64;
-            t.transparente |= a != 255;
-            t.total += a;
-            // Los colores ya vienen multiplicados por la opacidad.
-            if p[..3].iter().all(|&c| c as u64 * 255 >= a * 225) {
-                t.blanca += a;
+/// 将 resvg 输出的预乘 RGBA 按透明背景模式处理：
+/// 棋盘格保留预乘 alpha，其余模式合成为不透明 BGRX。
+fn apoyar_parte(pixeles: &mut [u8], background: AlphaBackground) {
+    match background.mode {
+        AlphaMode::IgnoreAlpha => {
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                let alpha = pixel[3] as u32;
+                for channel in &mut pixel[..3] {
+                    *channel = if alpha == 0 {
+                        0
+                    } else {
+                        ((*channel as u32 * 255 + alpha / 2) / alpha).min(255) as u8
+                    };
+                }
+                pixel.swap(0, 2);
+                pixel[3] = 255;
             }
         }
-        t
-    }
-
-    fn sumar(&mut self, otra: Self) {
-        self.transparente |= otra.transparente;
-        self.total += otra.total;
-        self.blanca += otra.blanca;
-    }
-
-    /// Quien dibuja un SVG lo ve sobre blanco, como en un navegador: sobre negro, sus líneas negras
-    /// desaparecen. Al revés, un dibujo casi todo blanco necesita algo oscuro.
-    fn papel(&self, fondo: [u8; 3]) -> [u8; 3] {
-        if !self.transparente || self.total == 0 {
-            fondo
-        } else if self.blanca * 10 < self.total * 7 {
-            [255; 3]
-        } else if fondo.iter().all(|&c| c < 96) {
-            fondo
-        } else {
-            [32; 3]
+        AlphaMode::Checkerboard => {
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                pixel.swap(0, 2);
+            }
         }
-    }
-}
-
-/// De RGBA ya multiplicado por la opacidad a BGRX, sobre el fondo.
-fn apoyar(pixeles: &mut [u8], [r, g, b]: [u8; 3]) {
-    for p in pixeles.as_chunks_mut::<4>().0 {
-        let falta = 255 - p[3] as u32;
-        p.swap(0, 2);
-        for (c, f) in p.iter_mut().zip([b, g, r]) {
-            *c = (*c as u32 + (f as u32 * falta + 127) / 255).min(255) as u8;
+        AlphaMode::White | AlphaMode::Black | AlphaMode::BackgroundColor => {
+            let [r, g, b] = background.solid_color();
+            let background = [b, g, r];
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                let alpha = pixel[3] as u32;
+                if alpha == 255 {
+                    pixel.swap(0, 2);
+                    continue;
+                }
+                let missing = 255 - alpha;
+                pixel.swap(0, 2);
+                for (channel, bg) in pixel[..3].iter_mut().zip(background) {
+                    *channel = (*channel as u32 + (bg as u32 * missing + 127) / 255).min(255) as u8;
+                }
+                pixel[3] = 255;
+            }
         }
-        p[3] = 255;
     }
 }
 
@@ -408,7 +395,7 @@ impl Medir {
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use crate::foto::{a_salvo, interpretar};
+    use crate::foto::{a_salvo, interpretar, interpretar_con_fondo};
     use crate::permiso::siempre;
     use std::cell::Cell;
 
@@ -416,7 +403,8 @@ mod pruebas {
 
     fn ver(svg: &str, destino: (usize, usize), hilos: usize) -> Result<crate::Foto, Error> {
         let d = svg.as_bytes();
-        a_salvo(|| interpretar(d, destino, NEGRO, 0, true, hilos, &siempre))
+        let background = AlphaBackground::new(AlphaMode::White, [0; 3]);
+        a_salvo(|| interpretar_con_fondo(d, destino, background, 0, true, hilos, &siempre))
     }
 
     fn pixel(m: &Mapa, x: usize, y: usize) -> [u8; 3] {
@@ -480,7 +468,7 @@ mod pruebas {
         let mut de_una = resvg::tiny_skia::Pixmap::new(1500, 750).unwrap();
         resvg::render(&arbol, Transform::from_scale(15.0, 15.0), &mut de_una.as_mut());
         let mut de_una = de_una.take();
-        apoyar(&mut de_una, [255; 3]);
+        apoyar_parte(&mut de_una, AlphaBackground::new(AlphaMode::White, [0; 3]));
         for hilos in [1, 3, 8] {
             let f = ver(&formas, (1500, 750), hilos).unwrap();
             // Al cortar una línea inclinada cambia apenas el suavizado de su borde.
@@ -495,16 +483,16 @@ mod pruebas {
     }
 
     #[test]
-    fn lo_transparente_se_apoya_donde_se_vea() {
+    fn lo_transparente_usa_el_fondo_elegido() {
         let esquina = |color: &str, fondo| {
             let svg = con(&format!("<circle cx='50' cy='25' r='20' fill='{color}'/>"));
             let f = interpretar(svg.as_bytes(), (200, 100), fondo, 0, true, 1, &siempre).unwrap();
             pixel(&f.mapa, 0, 0)
         };
-        assert_eq!(esquina("black", [20; 3]), [255; 3]);
-        assert_eq!(esquina("#f80", [20; 3]), [255; 3]);
+        assert_eq!(esquina("black", [20; 3]), [20; 3]);
+        assert_eq!(esquina("#f80", [20; 3]), [20; 3]);
         assert_eq!(esquina("white", [20; 3]), [20; 3]);
-        assert_eq!(esquina("white", [255; 3]), [32; 3]);
+        assert_eq!(esquina("white", [255; 3]), [255; 3]);
     }
 
     #[test]
@@ -630,7 +618,13 @@ mod pruebas {
             n.set(n.get() + 1);
             n.get() < 3
         };
-        let r = abrir(con(&formas).as_bytes(), (1920, 1080), NEGRO, 2, &permiso);
+        let r = abrir(
+            con(&formas).as_bytes(),
+            (1920, 1080),
+            AlphaBackground::solid(NEGRO),
+            2,
+            &permiso,
+        );
         assert_eq!(r.err(), Some(Error::Cancelada));
     }
 }

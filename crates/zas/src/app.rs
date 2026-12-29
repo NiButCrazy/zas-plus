@@ -11,7 +11,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
-use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
+use zas_nucleo::{
+    AlphaBackground, AlphaMode, Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista,
+    compose_checkerboard, encajar, nucleos,
+};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
 pub const PACIENCIA: Duration = Duration::from_millis(150);
@@ -93,6 +96,8 @@ pub struct App {
     hwnd: HWND,
     buzon: Buzon,
     opciones: Opciones,
+    /// 当前会话使用的透明背景模式，不写入配置文件。
+    alpha_mode: AlphaMode,
     cargador: Cargador,
     galeria: Option<Galeria>,
     /// Movimiento pedido antes de terminar de leer la carpeta.
@@ -149,6 +154,7 @@ impl App {
             hwnd,
             buzon,
             opciones,
+            alpha_mode: AlphaMode::Checkerboard,
             cargador,
             galeria: None,
             movimiento_pendiente: 0,
@@ -242,18 +248,47 @@ impl App {
         self.opciones.aspecto
     }
 
+    pub fn alpha_mode(&self) -> AlphaMode {
+        self.alpha_mode
+    }
+
+    fn alpha_background(&self) -> AlphaBackground {
+        AlphaBackground::new(self.alpha_mode, self.opciones.aspecto.color)
+    }
+
+    pub fn cambiar_alpha_mode(&mut self, mode: AlphaMode) {
+        if self.alpha_mode == mode {
+            return;
+        }
+        self.alpha_mode = mode;
+        if self.galeria.is_some() {
+            if let Some(m) = &mut self.mostrada {
+                m.completa = Completa::No;
+            }
+            self.animacion = None;
+            self.cuadro = None;
+            self.pedir();
+            self.completar();
+        }
+        self.pintar();
+    }
+
     pub fn cambiar_aspecto(&mut self, nuevo: Aspecto) {
         let antes = std::mem::replace(&mut self.opciones.aspecto, nuevo);
         if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
             // La actual sigue pintando hasta que llegue la que sale por el compositor.
             self.pedir_otra_gpu();
         }
-        if antes.color != nuevo.color && self.galeria.is_some() {
-            // Las imágenes con partes transparentes se apoyan sobre el color nuevo.
+        if antes.color != nuevo.color
+            && self.alpha_mode == AlphaMode::BackgroundColor
+            && self.galeria.is_some()
+        {
+            // 使用背景颜色模式时，图片中的透明部分需要按新颜色重新合成。
             if let Some(m) = &mut self.mostrada {
                 m.completa = Completa::No;
             }
             self.animacion = None;
+            self.cuadro = None;
             self.pedir();
             self.completar();
         }
@@ -280,8 +315,12 @@ impl App {
     /// Le dice al cargador qué fotos hacen falta, y cómo.
     fn encargar(&self) {
         let Some(g) = &self.galeria else { return };
-        let color = self.opciones.aspecto.color;
-        self.cargador.pedir(g.cercanas(self.hacia), self.tamano, color, self.giro);
+        self.cargador.pedir_con_fondo(
+            g.cercanas(self.hacia),
+            self.tamano,
+            self.alpha_background(),
+            self.giro,
+        );
     }
 
     /// Muestra la foto actual si ya terminó de cargar.
@@ -407,7 +446,7 @@ impl App {
         self.animacion = ruta.cloned().map(|ruta| {
             let buzon = self.buzon.clone();
             let avisar = move || buzon.enviar(Mensaje::Cuadro);
-            (ruta.clone(), Animacion::nueva(ruta, self.opciones.aspecto.color, avisar))
+            (ruta.clone(), Animacion::nueva_con_fondo(ruta, self.alpha_background(), avisar))
         });
     }
 
@@ -754,20 +793,42 @@ impl App {
         }
     }
 
+    /// 为开屏动画准备不透明临时图，使棋盘格与最终静止画面按窗口坐标对齐。
+    fn mapa_para_vuelo(&self, mapa: &Mapa, client_size: (usize, usize)) -> Option<Mapa> {
+        if self.alpha_mode != AlphaMode::Checkerboard {
+            return None;
+        }
+        if mapa.bgrx.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            return None;
+        }
+        let offset_x = (client_size.0 as i64 - mapa.ancho as i64) / 2;
+        let offset_y = (client_size.1 as i64 - mapa.alto as i64) / 2;
+        Some(compose_checkerboard(mapa, offset_x, offset_y))
+    }
+
     /// Deja listo el efecto para que lo haga el compositor, si puede.
     fn despegar(&mut self) -> Option<Duration> {
         let (dura, desde) = self.opciones.efecto?;
         let vuelo = self.vuelo(dura, desde).en_ventana();
         let fondo = self.fondo();
         let mapa = &self.mostrada.as_ref()?.foto.mapa;
+        let ancho = (vuelo.area.right - vuelo.area.left) as usize;
+        let alto = (vuelo.area.bottom - vuelo.area.top) as usize;
+        let compuesto = self.mapa_para_vuelo(mapa, (ancho, alto));
+        let mapa = compuesto.as_ref().unwrap_or(mapa);
         self.gpu.as_mut()?.despegar(&vuelo, mapa, fondo).then_some(dura)
     }
 
     /// El mismo efecto, cuadro por cuadro con el procesador.
     fn volar_sin_gpu(&self) -> Option<apertura::Apertura> {
         let (dura, desde) = self.opciones.efecto?;
+        let vuelo = self.vuelo(dura, desde);
         let mapa = &self.mostrada.as_ref()?.foto.mapa;
-        let a = apertura::volar(&self.vuelo(dura, desde), mapa, self.fondo().0)
+        let ancho = (vuelo.area.right - vuelo.area.left) as usize;
+        let alto = (vuelo.area.bottom - vuelo.area.top) as usize;
+        let compuesto = self.mapa_para_vuelo(mapa, (ancho, alto));
+        let mapa = compuesto.as_ref().unwrap_or(mapa);
+        let a = apertura::volar(&vuelo, mapa, self.fondo().0)
             .inspect_err(|e| ventana::registrar(&format!("sin efecto de apertura: {e}")))
             .ok()?;
         marcar("vuelo_procesador");
@@ -853,11 +914,12 @@ impl App {
             self.animar();
         }
         let fondo = self.fondo();
+        let alpha_background = self.alpha_background();
         let Some(gpu) = &mut self.gpu else {
             let mapa = self.mostrada.as_ref().map(|m| &m.foto.mapa);
             // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
             let mapa = mapa.filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
-            gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0);
+            gdi::pintar(self.hwnd, self.tamano, mapa, fondo.0, alpha_background);
             return false;
         };
 
@@ -924,6 +986,7 @@ impl App {
             rotulo: self.rotulo.as_ref().filter(|r| Instant::now() < r.1).map(|r| &*r.0),
             cargando,
             densidad: ventana::densidad(self.hwnd),
+            alpha_background,
         };
         let sigue = cargando.is_some() || animada.is_some();
         let presentada = match gpu.dibujar(&escena) {

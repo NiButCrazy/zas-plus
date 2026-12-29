@@ -1,7 +1,7 @@
 //! GIF, WebP y PNG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
-use crate::foto::{a_mapa, a_salvo, apoyar, leer, limites};
+use crate::foto::{AlphaBackground, a_mapa, a_salvo, apoyar_con_fondo, leer, limites};
 use crate::{Error, Mapa, validar_dimensiones};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::error::{LimitError, LimitErrorKind};
@@ -40,9 +40,18 @@ pub struct Animacion(Arc<Compartido>);
 impl Animacion {
     /// `avisar` se llama, desde otro hilo, cada vez que hay un cuadro para mostrar.
     pub fn nueva(ruta: PathBuf, fondo: [u8; 3], avisar: impl Fn() + Send + 'static) -> Self {
+        Self::nueva_con_fondo(ruta, AlphaBackground::solid(fondo), avisar)
+    }
+
+    /// 使用指定的透明背景模式播放动画。
+    pub fn nueva_con_fondo(
+        ruta: PathBuf,
+        background: AlphaBackground,
+        avisar: impl Fn() + Send + 'static,
+    ) -> Self {
         let c = Arc::new(Compartido::default());
         let suyo = c.clone();
-        std::thread::spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, fondo, avisar)));
+        std::thread::spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, background, avisar)));
         Self(c)
     }
 
@@ -138,7 +147,7 @@ fn duracion(c: &Frame) -> Duration {
 fn reproducir(
     c: &Compartido,
     ruta: PathBuf,
-    fondo: [u8; 3],
+    background: AlphaBackground,
     avisar: impl Fn(),
 ) -> Result<(), Error> {
     let datos = leer(&ruta, &|_| !c.estado().parar)?;
@@ -155,7 +164,7 @@ fn reproducir(
                 p.aplicar(&mut mapa);
             }
             if !opaca {
-                apoyar(&mut mapa, fondo);
+                apoyar_con_fondo(&mut mapa, background);
             }
             if !esperar_hasta(c, toca) {
                 return Ok(());
@@ -231,7 +240,9 @@ mod pruebas {
         let ruta = poner("detenida.gif", &gif(&[ROJO, VERDE], 40));
         let c = Compartido::default();
         c.estado().parar = true;
-        let r = reproducir(&c, ruta.clone(), [0; 3], || panic!("no debe avisar"));
+        let r = reproducir(&c, ruta.clone(), AlphaBackground::solid([0; 3]), || {
+            panic!("no debe avisar")
+        });
         std::fs::remove_file(ruta).unwrap();
         assert_eq!(r, Err(Error::Cancelada));
     }

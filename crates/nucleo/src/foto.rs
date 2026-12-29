@@ -34,6 +34,67 @@ pub enum Formato {
     Avif,
 }
 
+/// 32 位图像透明区域的显示模式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlphaMode {
+    /// 棋盘格
+    Checkerboard,
+    /// 白色背景
+    White,
+    /// 黑色背景
+    Black,
+    /// 忽略 alpha 通道，直接显示 RGB
+    IgnoreAlpha,
+    /// 使用当前窗口背景颜色
+    BackgroundColor,
+}
+
+/// 透明区域合成参数。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AlphaBackground {
+    pub mode: AlphaMode,
+    pub color: [u8; 3],
+}
+
+impl Default for AlphaBackground {
+    fn default() -> Self {
+        Self { mode: AlphaMode::Checkerboard, color: [0; 3] }
+    }
+}
+
+impl AlphaBackground {
+    pub const fn new(mode: AlphaMode, color: [u8; 3]) -> Self {
+        Self { mode, color }
+    }
+
+    /// 兼容旧的纯色背景调用。
+    pub const fn solid(color: [u8; 3]) -> Self {
+        Self { mode: AlphaMode::BackgroundColor, color }
+    }
+
+    /// 纯色背景颜色；棋盘格模式不在此处使用。
+    pub(super) fn solid_color(self) -> [u8; 3] {
+        match self.mode {
+            AlphaMode::White => [255; 3],
+            AlphaMode::Black => [0; 3],
+            AlphaMode::BackgroundColor => self.color,
+            AlphaMode::Checkerboard | AlphaMode::IgnoreAlpha => [0; 3],
+        }
+    }
+}
+
+/// 棋盘格单个格子的视口边长（像素）。
+const CHECKER_CELL: i64 = 15;
+const CHECKER_LIGHT: [u8; 3] = [255; 3];
+const CHECKER_DARK: [u8; 3] = [204; 3];
+
+/// 按视口坐标计算棋盘格颜色，供回退渲染和开屏动画使用。
+fn checker_color(x: i64, y: i64) -> [u8; 3] {
+    let cell_x = x.div_euclid(CHECKER_CELL);
+    let cell_y = y.div_euclid(CHECKER_CELL);
+    if (cell_x + cell_y).rem_euclid(2) == 0 { CHECKER_LIGHT } else { CHECKER_DARK }
+}
+
 impl Formato {
     /// Las marcas al comienzo del archivo dicen qué hay adentro.
     fn leer(datos: &[u8]) -> Option<Self> {
@@ -89,7 +150,19 @@ pub fn abrir_con(
     hilos: usize,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
-    preparar(ruta, destino, (fondo, giro), true, hilos, permiso)
+    abrir_con_fondo(ruta, destino, AlphaBackground::solid(fondo), giro, hilos, permiso)
+}
+
+/// 使用指定透明背景模式打开图片。
+pub fn abrir_con_fondo(
+    ruta: &Path,
+    destino: (usize, usize),
+    background: AlphaBackground,
+    giro: u8,
+    hilos: usize,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    preparar(ruta, destino, (background, giro), true, hilos, permiso)
 }
 
 /// Cuántos hilos vale la pena usar para una sola foto.
@@ -98,6 +171,7 @@ pub fn nucleos() -> usize {
 }
 
 /// Abre la foto a escala real, o lo más grande que admita la GPU si excede `max_lado`.
+#[cfg(test)]
 pub fn abrir_completa(
     ruta: &Path,
     max_lado: usize,
@@ -105,13 +179,24 @@ pub fn abrir_completa(
     giro: u8,
     permiso: Permiso,
 ) -> Result<Foto, Error> {
-    preparar(ruta, (max_lado, max_lado), (fondo, giro), false, nucleos(), permiso)
+    abrir_completa_fondo(ruta, max_lado, AlphaBackground::solid(fondo), giro, permiso)
+}
+
+/// 使用指定透明背景模式打开原尺寸图片。
+pub fn abrir_completa_fondo(
+    ruta: &Path,
+    max_lado: usize,
+    background: AlphaBackground,
+    giro: u8,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    preparar(ruta, (max_lado, max_lado), (background, giro), false, nucleos(), permiso)
 }
 
 fn preparar(
     ruta: &Path,
     destino: (usize, usize),
-    (fondo, giro): ([u8; 3], u8),
+    (background, giro): (AlphaBackground, u8),
     a_pantalla: bool,
     hilos: usize,
     permiso: Permiso,
@@ -120,8 +205,9 @@ fn preparar(
     leer(ruta, permiso)
         .and_then(|datos| {
             let leer = t.elapsed();
-            let mut foto =
-                a_salvo(|| interpretar(&datos, destino, fondo, giro, a_pantalla, hilos, permiso))?;
+            let mut foto = a_salvo(|| {
+                interpretar_con_fondo(&datos, destino, background, giro, a_pantalla, hilos, permiso)
+            })?;
             foto.etapas.leer = leer;
             Ok(foto)
         })
@@ -170,10 +256,32 @@ pub fn a_salvo<T>(abrir: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> 
 }
 
 /// Abre una foto que ya está en memoria.
+#[cfg(any(test, fuzzing))]
 pub fn interpretar(
     datos: &[u8],
     destino: (usize, usize),
     fondo: [u8; 3],
+    giro: u8,
+    a_pantalla: bool,
+    hilos: usize,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    interpretar_con_fondo(
+        datos,
+        destino,
+        AlphaBackground::solid(fondo),
+        giro,
+        a_pantalla,
+        hilos,
+        permiso,
+    )
+}
+
+/// 使用指定透明背景模式解析内存中的图片。
+pub fn interpretar_con_fondo(
+    datos: &[u8],
+    destino: (usize, usize),
+    background: AlphaBackground,
     giro: u8,
     a_pantalla: bool,
     hilos: usize,
@@ -197,18 +305,18 @@ pub fn interpretar(
     } else if svg::es(datos) {
         let o = Orientacion::NORMAL.girar(giro);
         let max = o.dimensiones(destino.0, destino.1);
-        let (mapa, original) = svg::abrir(datos, max, fondo, hilos, permiso)?;
+        let (mapa, original) = svg::abrir(datos, max, background, hilos, permiso)?;
         (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);
         let por_franjas = if !animada && hilos > 1 && datos.starts_with(&png_franjas::FIRMA) {
-            png_franjas::abrir(datos, destino, giro, fondo, permiso)?
+            png_franjas::abrir(datos, destino, giro, background, permiso)?
         } else {
             None
         };
         let (mapa, original, o, icc) = match por_franjas {
             Some(foto) => foto,
-            None => otros_formatos(datos, fondo, permiso)?,
+            None => otros_formatos(datos, background, permiso)?,
         };
         (mapa, original, o.girar(giro), icc)
     };
@@ -241,7 +349,11 @@ type Decodificada = (Mapa, (usize, usize), Orientacion, Option<Vec<u8>>);
 
 /// PNG, WebP, GIF y BMP; con lo demás se intenta por el sistema. El formato sale del contenido, no de
 /// la extensión.
-fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Decodificada, Error> {
+fn otros_formatos(
+    datos: &[u8],
+    background: AlphaBackground,
+    permiso: Permiso,
+) -> Result<Decodificada, Error> {
     use image::ImageFormat::{Bmp, Gif, Png, WebP};
     let formato = image::guess_format(datos).ok();
     if !matches!(formato, Some(Png | WebP | Gif | Bmp)) {
@@ -252,7 +364,7 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
         }
         let DelSistema { mut mapa, orientacion, icc, opaca } = abrir(datos, formato, permiso)?;
         let original = (mapa.ancho, mapa.alto);
-        let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };
+        let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, background, icc) };
         return Ok((mapa, original, orientacion, icc));
     }
     if paleta_cortada(datos) {
@@ -281,17 +393,21 @@ fn otros_formatos(datos: &[u8], fondo: [u8; 3], permiso: Permiso) -> Result<Deco
     }
     let imagen = DynamicImage::from_decoder(d).map_err(error)?;
     let (mut mapa, opaca) = a_mapa(imagen.into_rgba8());
-    let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, fondo, icc) };
+    let icc = if opaca { icc } else { apoyar_con_perfil(&mut mapa, background, icc) };
     Ok((mapa, original, orientacion, icc))
 }
 
 /// El fondo ya está en los colores de la pantalla: primero se convierte la foto y después se apoya.
 /// Devuelve el perfil que falta aplicar, que ya no es ninguno.
-fn apoyar_con_perfil(m: &mut Mapa, fondo: [u8; 3], icc: Option<Vec<u8>>) -> Option<Vec<u8>> {
+fn apoyar_con_perfil(
+    m: &mut Mapa,
+    background: AlphaBackground,
+    icc: Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
     if let Some(p) = icc.and_then(|icc| Perfil::leer(&icc)).filter(|p| !p.es_de_tintas()) {
         p.aplicar(m);
     }
-    apoyar(m, fondo);
+    apoyar_con_fondo(m, background);
     None
 }
 
@@ -313,19 +429,74 @@ pub fn a_mapa(imagen: RgbaImage) -> (Mapa, bool) {
     (Mapa { ancho, alto, bgrx }, todas == 255)
 }
 
-/// Apoya las partes transparentes sobre el fondo.
-pub fn apoyar(m: &mut Mapa, fondo: [u8; 3]) {
-    apoyar_filas(&mut m.bgrx, fondo);
+/// 使用指定的透明背景模式处理透明像素。
+pub fn apoyar_con_fondo(m: &mut Mapa, background: AlphaBackground) {
+    apoyar_filas(&mut m.bgrx, background);
 }
 
-fn apoyar_filas(pixeles: &mut [u8], [r, g, b]: [u8; 3]) {
-    for p in pixeles.as_chunks_mut::<4>().0 {
-        let a = p[3] as u32;
-        for (c, f) in p.iter_mut().zip([b, g, r]) {
-            *c = ((*c as u32 * a + f as u32 * (255 - a) + 127) / 255) as u8;
+/// 按行处理直接的 BGRA/BGRX 像素：
+/// 棋盘格模式转换为预乘 alpha，其余模式合成为不透明像素。
+pub(crate) fn apoyar_filas(pixeles: &mut [u8], background: AlphaBackground) {
+    match background.mode {
+        AlphaMode::IgnoreAlpha => {
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                pixel[3] = 255;
+            }
         }
-        p[3] = 255;
+        AlphaMode::Checkerboard => {
+            // 预乘 alpha 保留透明度，棋盘格改由渲染层在视口坐标绘制。
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                let alpha = pixel[3] as u32;
+                if alpha != 255 {
+                    for channel in &mut pixel[..3] {
+                        *channel = ((*channel as u32 * alpha + 127) / 255) as u8;
+                    }
+                }
+            }
+        }
+        AlphaMode::White | AlphaMode::Black | AlphaMode::BackgroundColor => {
+            let color = background.solid_color();
+            for pixel in pixeles.as_chunks_mut::<4>().0 {
+                let alpha = pixel[3] as u32;
+                if alpha == 255 {
+                    continue;
+                }
+                let missing = 255 - alpha;
+                for (channel, bg) in pixel[..3].iter_mut().zip([color[2], color[1], color[0]]) {
+                    *channel = ((*channel as u32 * alpha + bg as u32 * missing + 127) / 255) as u8;
+                }
+                pixel[3] = 255;
+            }
+        }
     }
+}
+
+/// 将预乘 alpha 图片按视口坐标合成到固定棋盘格上，用于 GDI 回退和开屏动画。
+pub fn compose_checkerboard(m: &Mapa, offset_x: i64, offset_y: i64) -> Mapa {
+    let mut bgrx = vec![0u8; m.ancho * m.alto * 4];
+    let row_bytes = m.ancho * 4;
+    for y in 0..m.alto {
+        let source_row = &m.bgrx[y * row_bytes..(y + 1) * row_bytes];
+        let output_row = &mut bgrx[y * row_bytes..(y + 1) * row_bytes];
+        for x in 0..m.ancho {
+            let source = &source_row[x * 4..x * 4 + 4];
+            let output = &mut output_row[x * 4..x * 4 + 4];
+            let alpha = source[3] as u32;
+            if alpha == 255 {
+                output.copy_from_slice(source);
+                continue;
+            }
+            let [r, g, b] = checker_color(offset_x + x as i64, offset_y + y as i64);
+            let missing = 255 - alpha;
+            let background = [b, g, r];
+            for i in 0..3 {
+                output[i] = (source[i] as u32 + (background[i] as u32 * missing + 127) / 255)
+                    .min(255) as u8;
+            }
+            output[3] = 255;
+        }
+    }
+    Mapa { ancho: m.ancho, alto: m.alto, bgrx }
 }
 
 /// Lo que entrega el decodificador del sistema operativo, en BGRA.
@@ -623,6 +794,88 @@ mod pruebas {
             assert!(p.iter().zip(bgr).all(|(a, b)| a.abs_diff(b) <= 2), "{nombre}: {p:?}");
             std::fs::remove_file(ruta).unwrap();
         }
+    }
+
+    #[test]
+    fn los_modos_de_fondo_transparente_se_aplican_solo_a_los_pixeles_transparentes() {
+        let build = |color: [u8; 4]| Mapa { ancho: 20, alto: 12, bgrx: color.repeat(20 * 12) };
+        // 棋盘格模式只预乘 alpha，不在像素里烘焙网格。
+        let mut transparent = build([0, 0, 0, 0]);
+        apoyar_con_fondo(&mut transparent, AlphaBackground::default());
+        assert_eq!(pixel(&transparent, 0, 0), [0, 0, 0]);
+        assert_eq!(transparent.bgrx[3], 0);
+
+        let mut semitransparent = build([50, 100, 200, 128]);
+        apoyar_con_fondo(
+            &mut semitransparent,
+            AlphaBackground::new(AlphaMode::Checkerboard, [0; 3]),
+        );
+        let premult = |channel: u8| ((channel as u32 * 128 + 127) / 255) as u8;
+        assert_eq!(pixel(&semitransparent, 0, 0), [premult(50), premult(100), premult(200)]);
+        assert_eq!(semitransparent.bgrx[3], 128);
+
+        // 固定棋盘格按视口坐标平铺，换偏移后图案随之固定平移。
+        let composed = compose_checkerboard(&transparent, 0, 0);
+        assert_eq!(pixel(&composed, 0, 0), [255, 255, 255]);
+        assert_eq!(pixel(&composed, 10, 0), [204, 204, 204]);
+        assert_eq!(pixel(&composed, 0, 10), [204, 204, 204]);
+        assert_eq!(pixel(&composed, 10, 10), [255, 255, 255]);
+        let shifted = compose_checkerboard(&transparent, 10, 0);
+        assert_eq!(pixel(&shifted, 0, 0), [204, 204, 204]);
+        assert_eq!(pixel(&shifted, 10, 0), [255, 255, 255]);
+        let semitransparent_composed = compose_checkerboard(&semitransparent, 0, 0);
+        let over =
+            |channel: u8, bg: u32| ((premult(channel) as u32) + (bg * 127 + 127) / 255) as u8;
+        assert_eq!(
+            pixel(&semitransparent_composed, 0, 0),
+            [over(50, 255), over(100, 255), over(200, 255)]
+        );
+
+        // 白色、黑色和自定义背景色。
+        for (mode, expected) in [
+            (AlphaMode::White, [255, 255, 255]),
+            (AlphaMode::Black, [0, 0, 0]),
+            (AlphaMode::BackgroundColor, [30, 20, 10]),
+        ] {
+            let mut map = build([0, 0, 0, 0]);
+            apoyar_con_fondo(&mut map, AlphaBackground::new(mode, [10, 20, 30]));
+            assert_eq!(pixel(&map, 0, 0), expected, "{mode:?}");
+        }
+
+        // 忽略 alpha：RGB 原样保留，只把 alpha 设为不透明。
+        let mut ignore = build([10, 20, 30, 0]);
+        apoyar_con_fondo(&mut ignore, AlphaBackground::new(AlphaMode::IgnoreAlpha, [1, 2, 3]));
+        assert_eq!(pixel(&ignore, 0, 0), [10, 20, 30]);
+        assert_eq!(ignore.bgrx[3], 255);
+
+        // 不透明像素在所有模式下保持不变。
+        let mut opaque = build([10, 20, 30, 255]);
+        apoyar_con_fondo(&mut opaque, AlphaBackground::default());
+        assert_eq!(pixel(&opaque, 0, 0), [10, 20, 30]);
+        assert_eq!(pixel(&opaque, 10, 10), [10, 20, 30]);
+
+        // 整条解码管线保留透明信息，再由渲染层合成固定网格。
+        let image = RgbaImage::from_fn(20, 12, |x, _| {
+            if x < 15 { Rgba([200, 100, 50, 0]) } else { Rgba([200, 100, 50, 255]) }
+        });
+        let mut bytes = Cursor::new(Vec::new());
+        image.write_to(&mut bytes, ImageFormat::Png).unwrap();
+        let foto = interpretar_con_fondo(
+            bytes.get_ref(),
+            (20, 12),
+            AlphaBackground::default(),
+            0,
+            true,
+            1,
+            &siempre,
+        )
+        .unwrap();
+        assert_eq!(foto.mapa.bgrx[3], 0);
+        assert_eq!(pixel(&foto.mapa, 15, 0), [50, 100, 200]);
+        let compuesta = compose_checkerboard(&foto.mapa, 0, 0);
+        assert_eq!(pixel(&compuesta, 0, 0), [255, 255, 255]);
+        assert_eq!(pixel(&compuesta, 10, 0), [204, 204, 204]);
+        assert_eq!(pixel(&compuesta, 15, 0), [50, 100, 200]);
     }
 
     #[test]

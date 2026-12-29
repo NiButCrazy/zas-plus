@@ -13,7 +13,7 @@ use windows::Win32::Graphics::Dxgi::{Common::*, *};
 use windows::core::{HSTRING, Interface, PCWSTR, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 use zas_nucleo::marca::{CHISPA, Pose, TINTA};
-use zas_nucleo::{Mapa, Rectangulo};
+use zas_nucleo::{AlphaBackground, AlphaMode, Mapa, Rectangulo};
 
 /// Lo que tarda en crearse y no depende de la ventana: se hace en otro hilo.
 pub struct Dispositivos {
@@ -99,6 +99,8 @@ pub struct Gpu {
     logo: Option<(ID2D1PathGeometry, ID2D1PathGeometry)>,
     /// Para fundir el logo como una sola pieza y no superponer alfa en los cruces.
     capa_logo: Option<ID2D1Layer>,
+    /// 固定在视口坐标的棋盘格画刷；仅在棋盘格模式下创建。
+    cuadricula: Option<ID2D1BitmapBrush1>,
     tamano: (f32, f32),
     provisional: bool,
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
@@ -141,6 +143,8 @@ pub struct Escena<'a> {
     pub cargando: Option<f64>,
     /// 1.0 a 96 ppp.
     pub densidad: f32,
+    /// 当前透明背景模式，用于决定是否在图片矩形内绘制固定棋盘格。
+    pub alpha_background: AlphaBackground,
 }
 
 fn color([r, g, b]: [u8; 3], a: f32) -> D2D1_COLOR_F {
@@ -154,6 +158,14 @@ fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
 const BLANCO: [u8; 3] = [255; 3];
 const FORMATO: D2D1_PIXEL_FORMAT =
     D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE };
+const FORMATO_TEXTO: D2D1_PIXEL_FORMAT = D2D1_PIXEL_FORMAT {
+    format: DXGI_FORMAT_B8G8R8A8_UNORM,
+    alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED,
+};
+/// 棋盘格在视口坐标中的格子边长与两种颜色。
+const CHECKER_CELL: u32 = 15;
+const CHECKER_LIGHT: [u8; 4] = [255, 255, 255, 255];
+const CHECKER_DARK: [u8; 4] = [204, 204, 204, 255];
 
 impl Gpu {
     /// Con `compuesta` sale por el compositor. Si no se puede, sale por un lienzo opaco.
@@ -195,6 +207,7 @@ impl Gpu {
             pincel,
             logo: None,
             capa_logo: None,
+            cuadricula: None,
             tamano: (0.0, 0.0),
             provisional: d.provisional,
         };
@@ -217,6 +230,7 @@ impl Gpu {
         (self.contexto, self.pincel, self.cadena) = (contexto, pincel, cadena);
         self.logo = None;
         self.capa_logo = None;
+        self.cuadricula = None;
         self.provisional = d.provisional;
         self.enlazar(tamano)
     }
@@ -303,7 +317,7 @@ impl Gpu {
 
     pub fn subir(&self, m: &Mapa) -> Result<Textura> {
         let props = D2D1_BITMAP_PROPERTIES1 {
-            pixelFormat: FORMATO,
+            pixelFormat: FORMATO_TEXTO,
             dpiX: 96.0,
             dpiY: 96.0,
             ..Default::default()
@@ -357,6 +371,9 @@ impl Gpu {
                     D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR
                 };
                 let destino = rect(x as f32, y as f32, w as f32, h as f32);
+                if e.alpha_background.mode == AlphaMode::Checkerboard {
+                    self.dibujar_cuadricula(&destino)?;
+                }
                 self.contexto.DrawBitmap(textura, Some(&destino), 1.0, modo, None, None);
             }
             let mut linea = alto / 2.0;
@@ -410,6 +427,53 @@ impl Gpu {
                     self.contexto.FillEllipse(&circulo, &self.pincel);
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// 在图片矩形内绘制固定在视口坐标的棋盘格，缩放和平移只改变裁剪矩形。
+    unsafe fn dibujar_cuadricula(&mut self, destino: &D2D_RECT_F) -> Result<()> {
+        unsafe {
+            if self.cuadricula.is_none() {
+                let side = CHECKER_CELL * 2;
+                let mut pixeles = Vec::with_capacity((side * side * 4) as usize);
+                for y in 0..side {
+                    for x in 0..side {
+                        let color = if ((x / CHECKER_CELL) + (y / CHECKER_CELL)) % 2 == 0 {
+                            CHECKER_LIGHT
+                        } else {
+                            CHECKER_DARK
+                        };
+                        pixeles.extend_from_slice(&color);
+                    }
+                }
+                let props = D2D1_BITMAP_PROPERTIES1 {
+                    pixelFormat: FORMATO_TEXTO,
+                    dpiX: 96.0,
+                    dpiY: 96.0,
+                    bitmapOptions: D2D1_BITMAP_OPTIONS_NONE,
+                    ..Default::default()
+                };
+                let bitmap = self.contexto.CreateBitmap(
+                    D2D_SIZE_U { width: side, height: side },
+                    Some(pixeles.as_ptr().cast()),
+                    side * 4,
+                    &props,
+                )?;
+                let brush_props = D2D1_BITMAP_BRUSH_PROPERTIES1 {
+                    extendModeX: D2D1_EXTEND_MODE_WRAP,
+                    extendModeY: D2D1_EXTEND_MODE_WRAP,
+                    interpolationMode: D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR,
+                };
+                let brush = self.contexto.CreateBitmapBrush(&bitmap, Some(&brush_props), None)?;
+                self.cuadricula = Some(brush);
+            }
+            let brush = self.cuadricula.as_ref().unwrap();
+            self.contexto.SetTransform(&Matrix3x2::identity());
+            brush.SetTransform(&Matrix3x2::identity());
+            self.contexto.PushAxisAlignedClip(destino, D2D1_ANTIALIAS_MODE_ALIASED);
+            self.contexto.FillRectangle(destino, brush);
+            self.contexto.PopAxisAlignedClip();
         }
         Ok(())
     }

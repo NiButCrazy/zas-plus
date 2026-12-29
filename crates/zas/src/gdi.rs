@@ -2,11 +2,23 @@
 
 use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::*;
-use zas_nucleo::{Mapa, Parte};
+use zas_nucleo::{AlphaBackground, AlphaMode, Mapa, Parte, compose_checkerboard};
 
-pub fn pintar(hwnd: HWND, tamano: (usize, usize), mapa: Option<&Mapa>, color: [u8; 3]) {
+pub fn pintar(
+    hwnd: HWND,
+    tamano: (usize, usize),
+    mapa: Option<&Mapa>,
+    color: [u8; 3],
+    background: AlphaBackground,
+) {
     pintar_barras(hwnd, tamano, mapa.map_or((0, 0), |m| (m.ancho, m.alto)), color);
     if let Some(m) = mapa {
+        let offset_x = (tamano.0 as i64 - m.ancho as i64) / 2;
+        let offset_y = (tamano.1 as i64 - m.alto as i64) / 2;
+        let compuesta = (background.mode == AlphaMode::Checkerboard
+            && m.bgrx.as_chunks::<4>().0.iter().any(|p| p[3] != 255))
+        .then(|| compose_checkerboard(m, offset_x, offset_y));
+        let m = compuesta.as_ref().unwrap_or(m);
         let todo = Parte { ancho: m.ancho, alto: m.alto, y: 0, pixeles: &m.bgrx };
         pintar_filas(hwnd, tamano, &todo);
     }

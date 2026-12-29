@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
-use zas_nucleo::Cargador;
+use zas_nucleo::{AlphaBackground, AlphaMode, Cargador};
 
 pub const T_ESPERA: usize = 1;
 pub const T_ROTULO: usize = 2;
@@ -129,7 +129,12 @@ pub fn ejecutar() {
         let r = if completa { pantalla.rcMonitor } else { centrado(&pantalla.rcWork) };
         let destino = lugar
             .map_or(((r.right - r.left) as usize, (r.bottom - r.top) as usize), |l| l.interior);
-        cargador.pedir(vec![foto.clone()], destino, opciones.aspecto.color, 0);
+        cargador.pedir_con_fondo(
+            vec![foto.clone()],
+            destino,
+            AlphaBackground::new(AlphaMode::Checkerboard, opciones.aspecto.color),
+            0,
+        );
         cargador
     } else {
         // Al elegir desde la bienvenida ya no hay franjas que adelantar.
@@ -717,11 +722,13 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
         return None; // la barra de título tiene su propio menú
     }
-    let (aspecto, hay_foto) = con_app(|a| (a.aspecto(), !a.en_bienvenida()))?;
+    let (aspecto, hay_foto, alpha_mode) =
+        con_app(|a| (a.aspecto(), !a.en_bienvenida(), a.alpha_mode()))?;
     let estado = menu::Estado {
         hay_foto,
         completa: a_pantalla_completa(hwnd),
         aspecto,
+        alpha_mode,
         idioma: idioma::elegida(),
     };
     let cambiar = |nuevo: Aspecto| con_app(|a| a.cambiar_aspecto(nuevo));
@@ -738,6 +745,7 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
                 cambiar(Aspecto { color, ..aspecto });
             }
         }
+        Some(Accion::AlphaMode(mode)) => _ = con_app(|a| a.cambiar_alpha_mode(mode)),
         Some(Accion::Idioma(i)) => cambiar_idioma(i),
         Some(Accion::Configuracion) => {
             let abierto = preferencias::archivo_para_editar()

@@ -1,6 +1,6 @@
 //! Decodifica en segundo plano la foto actual y sus vecinas.
 
-use crate::foto::{abrir_completa, abrir_con};
+use crate::foto::{AlphaBackground, abrir_completa_fondo, abrir_con_fondo};
 use crate::{Error, Foto, Parte, Paso, nucleos};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -13,8 +13,8 @@ type Tamano = (usize, usize);
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Destino {
     tamano: Tamano,
-    /// Sobre lo que se apoya lo transparente.
-    fondo: [u8; 3],
+    /// 透明像素的合成背景。
+    background: AlphaBackground,
     /// En cuartos de vuelta.
     giro: u8,
 }
@@ -188,10 +188,21 @@ impl Cargador {
     /// Reemplaza la lista de fotos deseadas y suelta la memoria de las que ya no hacen falta.
     /// `giro`: cuartos de vuelta para la primera.
     pub fn pedir(&self, deseadas: Vec<PathBuf>, tamano: Tamano, fondo: [u8; 3], giro: u8) {
+        self.pedir_con_fondo(deseadas, tamano, AlphaBackground::solid(fondo), giro);
+    }
+
+    /// 使用指定透明背景模式更新期望加载的图片列表。
+    pub fn pedir_con_fondo(
+        &self,
+        deseadas: Vec<PathBuf>,
+        tamano: Tamano,
+        background: AlphaBackground,
+        giro: u8,
+    ) {
         let mut e = self.0.estado();
         e.listas.retain(|p, _| deseadas.contains(p));
         e.deseadas = deseadas;
-        e.destino = Destino { tamano, fondo, giro };
+        e.destino = Destino { tamano, background, giro };
         drop(e);
         self.0.trabajo.notify_all();
     }
@@ -244,11 +255,11 @@ impl Cargador {
         std::thread::spawn(move || {
             let sirve = |e: &Estado| {
                 e.completa == turno
-                    && (e.destino.fondo, e.destino.giro) == (d.fondo, d.giro)
+                    && (e.destino.background, e.destino.giro) == (d.background, d.giro)
                     && e.es_la_actual(&ruta)
             };
             let permiso = |paso: Paso| c.permitir(id, paso, sirve, |_| true);
-            let mut r = abrir_completa(&ruta, max_lado, d.fondo, d.giro, &permiso);
+            let mut r = abrir_completa_fondo(&ruta, max_lado, d.background, d.giro, &permiso);
             if !permiso(Paso::Seguir) {
                 r = Err(Error::Cancelada);
             }
@@ -288,8 +299,11 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         let actual = e.es_la_actual(&ruta);
         let hilos = if actual { nucleos() } else { nucleos() / 4 };
         drop(e);
-        let sirve =
-            |e: &Estado| e.deseadas.contains(&ruta) && e.destino(&ruta).giro == destino.giro;
+        let sirve = |e: &Estado| {
+            e.deseadas.contains(&ruta)
+                && e.destino(&ruta).giro == destino.giro
+                && e.destino(&ruta).background == destino.background
+        };
         // Una vecina puede pasar a ser la que se mira mientras espera.
         let urgente = |e: &Estado| e.es_la_actual(&ruta);
         let adelanto = c.adelanto.lock().unwrap_or_else(|e| e.into_inner()).take();
@@ -301,8 +315,15 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         };
         // Antes de leerla: si cambia en el medio, después se nota.
         let huella = if adelanto.is_none() { huella(&ruta) } else { None };
-        let r = abrir_con(&ruta, destino.tamano, destino.fondo, destino.giro, hilos, &permiso)
-            .map(Arc::new);
+        let r = abrir_con_fondo(
+            &ruta,
+            destino.tamano,
+            destino.background,
+            destino.giro,
+            hilos,
+            &permiso,
+        )
+        .map(Arc::new);
         e = c.estado();
         e.en_curso.remove(&ruta);
         e.reservas.remove(&id);

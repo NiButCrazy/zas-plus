@@ -2,8 +2,8 @@
 //! convierte la anterior a BGRX y la reduce con los mismos pesos que reducir().
 
 use super::{
-    Decodificada, Error, Lector, MAX_PIXELES, Mapa, Orientacion, Paso, Permiso, apoyar_filas,
-    encajar, paleta_cortada, reservar,
+    AlphaBackground, Decodificada, Error, Lector, MAX_PIXELES, Mapa, Orientacion, Paso, Permiso,
+    apoyar_filas, encajar, paleta_cortada, reservar,
 };
 use crate::escalar::{Bordes, Reductor};
 use std::sync::mpsc;
@@ -16,7 +16,7 @@ pub(super) fn abrir(
     datos: &[u8],
     destino: (usize, usize),
     giro: u8,
-    fondo: [u8; 3],
+    background: AlphaBackground,
     permiso: Permiso,
 ) -> Result<Option<Decodificada>, Error> {
     // Solo RGB/RGBA de 8 bits, sin entrelazar. La cabecera real la valida png.
@@ -95,7 +95,7 @@ pub(super) fn abrir(
                         opaca &= p[3];
                     }
                     if opaca != 255 {
-                        apoyar_filas(bgrx, fondo);
+                        apoyar_filas(bgrx, background);
                     }
                     bgrx
                 };
@@ -134,7 +134,7 @@ pub(super) fn abrir(
 #[cfg(test)]
 mod pruebas {
     use super::*;
-    use crate::foto::interpretar;
+    use crate::foto::interpretar_con_fondo;
     use crate::permiso::siempre;
     use std::cell::Cell;
 
@@ -150,17 +150,21 @@ mod pruebas {
 
     #[test]
     fn coincide_con_la_imagen_entera_incluso_en_los_bordes() {
-        let fondo = [17, 34, 93];
-        for color in [png::ColorType::Rgb, png::ColorType::Rgba] {
-            let datos = muestra(color);
-            for (destino, giro) in [((800, 600), 0), ((329, 257), 0), ((227, 429), 1), ((2, 1), 3)]
-            {
-                let (m, _, _, _) = abrir(&datos, destino, giro, fondo, &siempre).unwrap().unwrap();
-                let original =
-                    interpretar(&datos, destino, fondo, giro, true, 1, &siempre).unwrap();
-                let m = Orientacion::NORMAL.girar(giro).aplicar(m, 1);
-                assert_eq!((m.ancho, m.alto), (original.mapa.ancho, original.mapa.alto));
-                assert!(m.bgrx == original.mapa.bgrx);
+        for fondo in [AlphaBackground::solid([17, 34, 93]), AlphaBackground::default()] {
+            for color in [png::ColorType::Rgb, png::ColorType::Rgba] {
+                let datos = muestra(color);
+                for (destino, giro) in
+                    [((800, 600), 0), ((329, 257), 0), ((227, 429), 1), ((2, 1), 3)]
+                {
+                    let (m, _, _, _) =
+                        abrir(&datos, destino, giro, fondo, &siempre).unwrap().unwrap();
+                    let original =
+                        interpretar_con_fondo(&datos, destino, fondo, giro, true, 1, &siempre)
+                            .unwrap();
+                    let m = Orientacion::NORMAL.girar(giro).aplicar(m, 1);
+                    assert_eq!((m.ancho, m.alto), (original.mapa.ancho, original.mapa.alto));
+                    assert!(m.bgrx == original.mapa.bgrx, "{fondo:?} {color:?} {destino:?} {giro}");
+                }
             }
         }
     }
@@ -169,7 +173,9 @@ mod pruebas {
     fn un_error_o_cancelacion_suelta_al_otro_hilo() {
         let datos = muestra(png::ColorType::Rgb);
         let destino = (200, 200);
-        let prueba = |d: &[u8], p: Permiso| abrir(d, destino, 0, [0; 3], p).map(|_| ());
+        let prueba = |d: &[u8], p: Permiso| {
+            abrir(d, destino, 0, AlphaBackground::solid([0; 3]), p).map(|_| ())
+        };
         assert!(prueba(&datos[..datos.len() / 2], &siempre).is_err());
         assert_eq!(
             prueba(&datos, &|paso| !matches!(paso, Paso::Decodificar(_))),
