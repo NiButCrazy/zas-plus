@@ -125,6 +125,21 @@ pub fn archivo_para_editar() -> Option<PathBuf> {
     Some(ruta)
 }
 
+/// 打开配置目录；使用 `--no-config` 时回退到默认配置目录。
+pub fn directorio_para_abrir() -> Option<PathBuf> {
+    let archivo = ARCHIVO
+        .get()
+        .and_then(|archivo| archivo.as_ref())
+        .cloned()
+        .or_else(ruta_por_defecto)?;
+    let padre = archivo
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(padre).ok()?;
+    Some(std::path::absolute(padre).unwrap_or_else(|_| padre.to_path_buf()))
+}
+
 /// Texto del error de configuración, si lo hubo. El detalle completo no se enseña en pantalla.
 pub fn error_config() -> Option<&'static str> {
     ERROR_CONFIG.get().map(String::as_str)

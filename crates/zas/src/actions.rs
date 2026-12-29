@@ -1,9 +1,9 @@
 //! 快捷键动作的执行：把解析后的 `keymap::Action` 转成具体操作。
 
 use crate::app::App;
-use crate::keymap::Action as KeyAction;
+use crate::keymap::{self, Action as KeyAction};
 use crate::ventana;
-use crate::{clipboard, dinamico};
+use crate::{clipboard, dinamico, preferencias};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::HWND;
 
@@ -106,6 +106,39 @@ pub(crate) fn execute_shortcut(
             }
             let path = current_path()?;
             let _ = dinamico::open_with_app(hwnd, &application, &path);
+            Some(())
+        }
+        KeyAction::OpenConfig => {
+            if repeated {
+                return None;
+            }
+            let path = preferencias::archivo_para_editar()?;
+            let _ = dinamico::abrir_archivo(hwnd, &path);
+            Some(())
+        }
+        KeyAction::OpenInputConfig => {
+            if repeated {
+                return None;
+            }
+            let path = keymap::archivo_para_editar()?;
+            let _ = dinamico::abrir_archivo(hwnd, &path);
+            Some(())
+        }
+        KeyAction::OpenConfigDir => {
+            if repeated {
+                return None;
+            }
+            let path = preferencias::directorio_para_abrir()?;
+            let _ = dinamico::abrir_archivo(hwnd, &path);
+            Some(())
+        }
+        KeyAction::OpenInstallDir => {
+            if repeated {
+                return None;
+            }
+            let exe = std::env::current_exe().ok()?;
+            let dir = exe.parent()?;
+            let _ = dinamico::abrir_archivo(hwnd, dir);
             Some(())
         }
     }

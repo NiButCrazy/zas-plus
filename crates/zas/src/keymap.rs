@@ -30,6 +30,10 @@ pub enum Action {
     CopyName,
     ShowInFolder,
     OpenWith(String),
+    OpenConfig,
+    OpenInputConfig,
+    OpenConfigDir,
+    OpenInstallDir,
 }
 
 /// 规范化后的按键，不包含修饰键。
@@ -117,14 +121,26 @@ struct Parsed {
 
 static KEYMAP: OnceLock<Keymap> = OnceLock::new();
 static ERROR: OnceLock<String> = OnceLock::new();
+static ARCHIVO: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// 加载快捷键配置。`config_path` 为 `--config` 时，`input.toml` 放在同一目录。
 pub fn iniciar(config_path: Option<&Path>, no_config: bool) {
+    let archivo = if no_config { None } else { input_path(config_path) };
+    let _ = ARCHIVO.set(archivo);
     let (keymap, error) = load(config_path, no_config);
     let _ = KEYMAP.set(keymap);
     if let Some(error) = error {
         let _ = ERROR.set(error);
     }
+}
+
+/// 快捷键配置文件路径；文件不存在时生成默认模板。使用 `--no-config` 时没有配置文件。
+pub fn archivo_para_editar() -> Option<PathBuf> {
+    let ruta = ARCHIVO.get()?.as_ref()?.clone();
+    if !ruta.exists() {
+        crear_por_defecto(&ruta).ok()?;
+    }
+    Some(ruta)
 }
 
 /// 快捷键配置的解析错误，供启动后的界面提示使用。
@@ -430,6 +446,10 @@ fn parse_action(name: &str, arg: Option<&str>) -> Result<Action, String> {
                 .ok_or_else(|| "open_with 需要应用路径参数".to_string())?;
             Ok(Action::OpenWith(value.to_string()))
         }
+        "open_config" => no_arg(Action::OpenConfig),
+        "open_input_config" => no_arg(Action::OpenInputConfig),
+        "open_config_dir" => no_arg(Action::OpenConfigDir),
+        "open_install_dir" => no_arg(Action::OpenInstallDir),
         _ => Err(format!("未知函数 {name}")),
     }
 }
@@ -526,6 +546,30 @@ mod pruebas {
         assert_eq!(
             parsed.keymap.find(&chord),
             Some(Action::OpenWith("C:\\Program Files\\App\\app.exe".to_string()))
+        );
+    }
+
+    #[test]
+    fn acepta_comandos_de_configuracion() {
+        let parsed = parse(
+            "Ctrl+Alt+C open_config\nCtrl+Alt+I open_input_config\nCtrl+Alt+D open_config_dir\nCtrl+Alt+P open_install_dir\n",
+        );
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+C").unwrap()),
+            Some(Action::OpenConfig)
+        );
+        assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+I").unwrap()),
+            Some(Action::OpenInputConfig)
+        );
+        assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+D").unwrap()),
+            Some(Action::OpenConfigDir)
+        );
+        assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+P").unwrap()),
+            Some(Action::OpenInstallDir)
         );
     }
 

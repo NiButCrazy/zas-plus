@@ -3,7 +3,7 @@
 use crate::gdi;
 use crate::idioma::textos;
 use std::ffi::{OsString, c_void};
-use std::os::windows::ffi::OsStringExt;
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::{D2D1_CREATION_PROPERTIES, ID2D1Device};
@@ -13,8 +13,12 @@ use windows::Win32::Graphics::DirectComposition::IDCompositionDevice;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dwm::{DWM_BLURBEHIND, DWMWINDOWATTRIBUTE};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
+use windows::Win32::System::Com::{
+    COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Controls::Dialogs::*;
+use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
 use windows::core::{
     BOOL, Error, GUID, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, PWSTR, Result, s, w,
 };
@@ -72,6 +76,27 @@ pub fn abrir_archivo(hwnd: HWND, ruta: &Path) -> Result<()> {
 
 /// 在资源管理器中打开文件所在目录并选中该文件。
 pub fn show_in_folder(hwnd: HWND, path: &Path) -> Result<()> {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let opened = unsafe {
+        // UI 线程通常还没有初始化 COM；SHOpenFolderAndSelectItems 需要它。
+        let com_initialized = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
+        let pidl = ILCreateFromPathW(PCWSTR(wide.as_ptr()));
+        let opened = if pidl.is_null() {
+            false
+        } else {
+            let result = SHOpenFolderAndSelectItems(pidl, None, 0).is_ok();
+            ILFree(Some(pidl));
+            result
+        };
+        if com_initialized {
+            CoUninitialize();
+        }
+        opened
+    };
+    if opened {
+        return Ok(());
+    }
+    // Shell API 不可用时回退到命令行方式。
     let parameters = format!("/select,\"{}\"", path.to_string_lossy());
     execute_shell(hwnd, "explorer.exe", Some(&parameters))
 }
