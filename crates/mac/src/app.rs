@@ -330,7 +330,7 @@ impl App {
         self.cuadro = None;
         self.animacion = ruta
             .cloned()
-            .map(|ruta| (ruta.clone(), Animacion::nueva(ruta, TINTA, || enviar(Mensaje::Cuadro))));
+            .map(|ruta| (ruta.clone(), Animacion::nueva(ruta, TINTA, None, || enviar(Mensaje::Cuadro))));
     }
 
     fn avanzar(&mut self) {

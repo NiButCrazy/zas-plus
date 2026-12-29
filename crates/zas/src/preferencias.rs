@@ -61,6 +61,29 @@ impl Default for AlAbrir {
     }
 }
 
+/// 动画重复播放策略，来自 config.toml 的 `repeat_animation`。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum RepeatAnimation {
+    /// 按图片自身行为。
+    #[default]
+    Auto,
+    /// 总是重复播放。
+    Always,
+    /// 只播放一次。
+    Once,
+}
+
+impl RepeatAnimation {
+    /// 转换为动画引擎接受的覆盖值；None 表示遵循图片自身设置。
+    pub fn option(self) -> Option<bool> {
+        match self {
+            Self::Auto => None,
+            Self::Always => Some(true),
+            Self::Once => Some(false),
+        }
+    }
+}
+
 /// Dónde quedó la ventana la última vez.
 #[derive(Clone, Copy)]
 pub struct Lugar {
@@ -82,6 +105,8 @@ pub struct Config {
     pub auto_zoom_threshold: u32,
     /// 是否默认使用无标题栏窗口（仅去掉标题栏，保留系统边框）。
     pub titleless: bool,
+    /// 动画重复播放策略，默认 auto。
+    pub repeat_animation: RepeatAnimation,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
 }
@@ -94,6 +119,7 @@ impl Default for Config {
             zoom_animation: true,
             auto_zoom_threshold: 512,
             titleless: false,
+            repeat_animation: RepeatAnimation::Auto,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
         }
@@ -221,6 +247,11 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("titleless").and_then(|v| v.as_bool()) {
         c.titleless = v;
     }
+    if let Some(v) = tabla.get("repeat_animation").and_then(|v| v.as_str())
+        && let Some(r) = repeat_animation_de(v)
+    {
+        c.repeat_animation = r;
+    }
     if let Some(bg) = tabla.get("background").and_then(|v| v.as_table()) {
         if let Some(color) = bg.get("color").and_then(|v| v.as_str())
             && let Some(rgb) = color_de(color)
@@ -249,6 +280,15 @@ fn al_abrir_de(texto: &str) -> Option<AlAbrir> {
         "last" | "ultima" | "última" => Some(AlAbrir::Ultima),
         "fullscreen" | "completa" => Some(AlAbrir::Completa),
         "window" | "ventana" => Some(AlAbrir::Ventana),
+        _ => None,
+    }
+}
+
+fn repeat_animation_de(texto: &str) -> Option<RepeatAnimation> {
+    match texto.trim().to_ascii_lowercase().as_str() {
+        "auto" => Some(RepeatAnimation::Auto),
+        "always" | "repeat" => Some(RepeatAnimation::Always),
+        "once" | "single" => Some(RepeatAnimation::Once),
         _ => None,
     }
 }
@@ -282,6 +322,11 @@ pub fn auto_zoom_threshold() -> u32 {
 /// 是否默认使用无标题栏窗口。
 pub fn titleless() -> bool {
     config().titleless
+}
+
+/// 动画重复播放策略。
+pub fn repeat_animation() -> RepeatAnimation {
+    config().repeat_animation
 }
 
 pub fn aspecto() -> Aspecto {
@@ -417,6 +462,7 @@ mod pruebas {
             zoom_animation = false
             auto_zoom_threshold = 768
             titleless = true
+            repeat_animation = "once"
             [background]
             color = "#112233"
             opacity = 40
@@ -429,6 +475,7 @@ mod pruebas {
         assert!(!c.zoom_animation);
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
+        assert_eq!(c.repeat_animation, RepeatAnimation::Once);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);
     }
@@ -444,6 +491,26 @@ mod pruebas {
         assert_eq!(c.aspecto.transparencia, 0);
         let c = parsear("auto_zoom_threshold = -5").unwrap();
         assert_eq!(c.auto_zoom_threshold, 0);
+    }
+
+    #[test]
+    fn lee_la_estrategia_de_repeticion_de_animacion() {
+        assert_eq!(
+            parsear("repeat_animation = \"always\"").unwrap().repeat_animation,
+            RepeatAnimation::Always
+        );
+        assert_eq!(
+            parsear("repeat_animation = \"once\"").unwrap().repeat_animation,
+            RepeatAnimation::Once
+        );
+        assert_eq!(
+            parsear("repeat_animation = \"auto\"").unwrap().repeat_animation,
+            RepeatAnimation::Auto
+        );
+        assert_eq!(
+            parsear("repeat_animation = \"nope\"").unwrap().repeat_animation,
+            RepeatAnimation::Auto
+        );
     }
 
     #[test]

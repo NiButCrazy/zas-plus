@@ -15,7 +15,7 @@
 
 ## 本仓库增改了什么
 
-本分支已同步上游 **Zas v1.4.0**（包含 SVG 支持），并在其之上做了以下改动：
+本分支已同步上游 **Zas v1.5.0**（包含 SVG 支持、SVG 动画 CSS/SMIL、SVG 性能优化与限制，以及动画重复播放控制），并在其之上做了以下改动：
 
 ### 1. 简体中文与表驱动多语言
 
@@ -73,6 +73,7 @@
 - `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时为梯度式缩放。
 - `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放；设为 `0` 表示关闭自动缩放。
 - `titleless`（默认 `false`）：是否默认去掉窗口标题栏；只移除标题栏，保留系统边框、窗口阴影和原生拖动边缘缩放能力。快捷键 `toggle_titleless` 可在当前会话临时切换，不写回配置文件。
+- `repeat_animation`（默认 `"auto"`）：动画重复播放策略；`"auto"` 按图片自身行为，`"always"` 总是重复，`"once"` 只播放一次。右键菜单的「重复播放动画」可临时切换当前会话状态，不写回配置文件。
 
 #### 快捷键配置
 
@@ -94,13 +95,13 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`repeat_animation`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 
 - 右键菜单新增「透明背景」子菜单，支持 5 种模式：**网格背景**（默认）、**白色背景**、**黑色背景**、**忽略 alpha 通道**、**使用背景颜色**。
 - 仅处理带透明通道的 32 位图像，合成效果只作用于图片矩形内部；窗口其余区域的背景颜色和透明度不受影响。
-- 网格背景使用固定在窗口客户区坐标的棋盘格（10px 格子），不随图片缩放或平移而移动，只在图片矩形内裁剪显示；透明和半透明像素会叠加在网格之上，不透明像素保持不变。
+- 网格背景使用固定在窗口客户区坐标的棋盘格（15px 格子），不随图片缩放或平移而移动，只在图片矩形内裁剪显示；透明和半透明像素会叠加在网格之上，不透明像素保持不变。
 - 白色、黑色、忽略 alpha 和自定义背景色模式按像素 alpha 通道合成，只作用于图片矩形内部。
 - 该选项只影响当前会话，不写入 `config.toml` 或注册表，重新启动后恢复默认的网格背景。
 - 切换模式后会重新加载当前图片、相邻图片、全尺寸版本和动画帧，保证显示结果一致；开屏动画和无 GPU 的 GDI 回退路径也会按窗口坐标对齐网格。

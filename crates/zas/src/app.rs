@@ -474,7 +474,11 @@ impl App {
         self.animacion = ruta.cloned().map(|ruta| {
             let buzon = self.buzon.clone();
             let avisar = move || buzon.enviar(Mensaje::Cuadro);
-            (ruta.clone(), Animacion::nueva_con_fondo(ruta, self.alpha_background(), avisar))
+            let repetir = preferencias::repeat_animation().option();
+            (
+                ruta.clone(),
+                Animacion::nueva_con_fondo(ruta, self.alpha_background(), repetir, avisar),
+            )
         });
     }
 
@@ -730,6 +734,23 @@ impl App {
 
     pub fn rotular(&mut self, texto: String) {
         self.rotular_por(texto, DURACION_ROTULO);
+    }
+
+    /// 当前动画是否重复播放；图片未动或尚未识别时返回 None。
+    pub fn repite(&self) -> Option<bool> {
+        self.animacion.as_ref()?.1.repite()
+    }
+
+    /// 切换当前会话的动画重复状态，不写回 config.toml。
+    pub fn alternar_repeticion(&mut self) {
+        let Some((_, a)) = &self.animacion else { return };
+        a.alternar_repeticion();
+        let texto = match a.repite() {
+            Some(true) => textos().repite_si,
+            _ => textos().repite_no,
+        };
+        self.rotular(texto.into());
+        self.pintar();
     }
 
     fn rotular_por(&mut self, texto: String, dura: Duration) {
@@ -1097,6 +1118,11 @@ impl App {
             return false;
         };
 
+        // 让矢量动画按当前显示尺寸重绘，而不是固定使用首次加载时的尺寸。
+        if let Some((_, a)) = &self.animacion {
+            let (_, _, w, h) = self.vista.rectangulo();
+            a.mirar(w.max(h).min(gpu.max_lado() as f64));
+        }
         let completa = match &self.mostrada {
             Some(Mostrada { completa: Completa::Pedida(desde, _), .. }) => Some(*desde),
             _ => None,

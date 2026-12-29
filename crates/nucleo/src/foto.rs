@@ -11,6 +11,7 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
 mod svg;
+pub(crate) use svg::{Animado, PILA_LARGA};
 mod webp;
 
 /// Por qué no se pudo abrir una foto. El texto lo pone cada interfaz, en su idioma.
@@ -305,7 +306,8 @@ pub fn interpretar_con_fondo(
     } else if svg::es(datos) {
         let o = Orientacion::NORMAL.girar(giro);
         let max = o.dimensiones(destino.0, destino.1);
-        let (mapa, original) = svg::abrir(datos, max, background, hilos, permiso)?;
+        let (mapa, original, se_mueve) = svg::abrir(datos, max, background, hilos, permiso)?;
+        animada = se_mueve;
         (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);
@@ -798,7 +800,7 @@ mod pruebas {
 
     #[test]
     fn los_modos_de_fondo_transparente_se_aplican_solo_a_los_pixeles_transparentes() {
-        let build = |color: [u8; 4]| Mapa { ancho: 20, alto: 12, bgrx: color.repeat(20 * 12) };
+        let build = |color: [u8; 4]| Mapa { ancho: 30, alto: 30, bgrx: color.repeat(30 * 30) };
         // 棋盘格模式只预乘 alpha，不在像素里烘焙网格。
         let mut transparent = build([0, 0, 0, 0]);
         apoyar_con_fondo(&mut transparent, AlphaBackground::default());
@@ -817,12 +819,12 @@ mod pruebas {
         // 固定棋盘格按视口坐标平铺，换偏移后图案随之固定平移。
         let composed = compose_checkerboard(&transparent, 0, 0);
         assert_eq!(pixel(&composed, 0, 0), [255, 255, 255]);
-        assert_eq!(pixel(&composed, 10, 0), [204, 204, 204]);
-        assert_eq!(pixel(&composed, 0, 10), [204, 204, 204]);
-        assert_eq!(pixel(&composed, 10, 10), [255, 255, 255]);
-        let shifted = compose_checkerboard(&transparent, 10, 0);
+        assert_eq!(pixel(&composed, 15, 0), [204, 204, 204]);
+        assert_eq!(pixel(&composed, 0, 15), [204, 204, 204]);
+        assert_eq!(pixel(&composed, 15, 15), [255, 255, 255]);
+        let shifted = compose_checkerboard(&transparent, 15, 0);
         assert_eq!(pixel(&shifted, 0, 0), [204, 204, 204]);
-        assert_eq!(pixel(&shifted, 10, 0), [255, 255, 255]);
+        assert_eq!(pixel(&shifted, 15, 0), [255, 255, 255]);
         let semitransparent_composed = compose_checkerboard(&semitransparent, 0, 0);
         let over =
             |channel: u8, bg: u32| ((premult(channel) as u32) + (bg * 127 + 127) / 255) as u8;
@@ -874,7 +876,6 @@ mod pruebas {
         assert_eq!(pixel(&foto.mapa, 15, 0), [50, 100, 200]);
         let compuesta = compose_checkerboard(&foto.mapa, 0, 0);
         assert_eq!(pixel(&compuesta, 0, 0), [255, 255, 255]);
-        assert_eq!(pixel(&compuesta, 10, 0), [204, 204, 204]);
         assert_eq!(pixel(&compuesta, 15, 0), [50, 100, 200]);
     }
 

@@ -13,6 +13,7 @@ pub enum Accion {
     AlternarVentana,
     AbrirOtra,
     Girar,
+    Repetir,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
@@ -27,6 +28,8 @@ pub enum Accion {
 pub struct Estado {
     pub hay_foto: bool,
     pub completa: bool,
+    /// 当前动画是否重复播放；非动画图片为 None。
+    pub repite: Option<bool>,
     pub aspecto: Aspecto,
     pub alpha_mode: AlphaMode,
     pub idioma: Idioma,
@@ -77,6 +80,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
     if e.hay_foto {
         renglon(menu, t.girar, false, Accion::Girar)?;
+    }
+    if let Some(si) = e.repite {
+        renglon(menu, t.repetir, si, Accion::Repetir)?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;
