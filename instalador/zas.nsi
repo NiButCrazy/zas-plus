@@ -1,7 +1,7 @@
 ; Instalador de Zas. Se instala por usuario, sin permisos de administrador.
 ; Lo compila tools/compilar.sh: makensis -DVERSION=x.y.z instalador/zas.nsi
 ;
-; Silencioso: Instalar-Zas.exe /S [/EFECTO=1]
+; Silencioso: Instalar-Zas-Plus.exe /S [/EFECTO=1]
 
 Unicode true
 !include "MUI2.nsh"
@@ -11,7 +11,7 @@ Unicode true
 !include "x64.nsh"
 
 Name "Zas"
-OutFile "..\dist\Instalar-Zas-${VERSION}.exe"
+OutFile "..\dist\Instalar-Zas-Plus-${VERSION}.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Zas"
 InstallDirRegKey HKCU "Software\Zas" "Carpeta"

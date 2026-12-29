@@ -23,11 +23,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install NASM
+      - name: Install NASM and NSIS
         shell: pwsh
         run: |
-          choco install nasm -y --no-progress
+          choco install nasm nsis -y --no-progress
           Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\NASM"
+          Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files (x86)\NSIS"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -44,13 +45,34 @@ jobs:
         run: cargo test -p zas --bin zas --locked -- --nocapture
 
       - name: Build release
-        run: cargo build -p zas --release --locked
+        run: cargo build -p zas -p medidor --release --locked
+
+      - name: Package installer and portable zip
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          if (-not $version) { throw "Version not found in Cargo.toml" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Remove-Item "dist/Instalar-Zas-Plus-*.exe", "dist/Zas-Plus-portable-*.zip" -ErrorAction SilentlyContinue
+          Copy-Item target/release/zas.exe dist/zas.exe -Force
+          Copy-Item target/release/medidor.exe dist/medidor.exe -Force
+          python tools/licencias.py zas x86_64-pc-windows-msvc dist/LICENCIAS.txt
+          & "C:\Program Files (x86)\NSIS\makensis.exe" -V2 -WX "-DVERSION=$version" instalador/zas.nsi
+          $stage = Join-Path $env:RUNNER_TEMP "zas-plus-portable"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          $folder = Join-Path $stage "Zas-$version"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item dist/zas.exe, dist/medidor.exe, dist/LICENCIAS.txt, LICENSE, docs/LEEME.txt $folder -Force
+          $zip = "dist/Zas-Plus-portable-$version.zip"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path $folder -DestinationPath $zip
+          Get-ChildItem dist | Format-Table Name, Length
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: zas-windows-x64
-          path: target/release/zas.exe
+          path: dist/
           if-no-files-found: error
           retention-days: 30
 
@@ -74,10 +96,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          asset="dist/Zas-${TAG}-windows-x64.exe"
-          mv dist/zas.exe "$asset"
+          version="${TAG#v}"
+          installer="dist/Instalar-Zas-Plus-${version}.exe"
+          portable="dist/Zas-Plus-portable-${version}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$asset" --clobber
+            gh release upload "$TAG" "$installer" "$portable" --clobber
           else
-            gh release create "$TAG" "$asset" --title "Zas Plus $TAG" --generate-notes
+            gh release create "$TAG" "$installer" "$portable" --title "Zas Plus $TAG" --generate-notes
           fi

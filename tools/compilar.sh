@@ -32,7 +32,7 @@ done
 cp target/$W/release/{zas,medidor}.exe dist/
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-rm -f dist/Instalar-Zas-*.exe dist/Zas-portable-*.zip # solo queda la versión actual
+rm -f dist/Instalar-Zas-Plus-*.exe dist/Zas-Plus-portable-*.zip # solo queda la versión actual
 declare -A tareas=()
 lanzar instalador sh -c "python3 tools/licencias.py && makensis -V2 -WX -DVERSION=$version instalador/zas.nsi"
 if wait "${tareas[instalador]}"; then echo "✔ instalador"
@@ -40,7 +40,7 @@ else echo "✘ instalador"; cat "$registro/instalador"; exit 1; fi
 python3 - "$version" <<'PY'
 import sys, zipfile
 v = sys.argv[1]
-with zipfile.ZipFile(f"dist/Zas-portable-{v}.zip", "w", zipfile.ZIP_DEFLATED) as z:
+with zipfile.ZipFile(f"dist/Zas-Plus-portable-{v}.zip", "w", zipfile.ZIP_DEFLATED) as z:
     for origen in ("dist/zas.exe", "dist/medidor.exe", "dist/LICENCIAS.txt", "LICENSE", "docs/LEEME.txt"):
         z.write(origen, f"Zas-{v}/" + origen.split("/")[-1])
 PY
