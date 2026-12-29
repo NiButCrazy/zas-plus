@@ -177,10 +177,6 @@ impl Compuesta {
         unsafe { self.dc.Commit() }
     }
 
-    pub fn esperar_vuelo(&self) -> Result<()> {
-        unsafe { self.dc.WaitForCommitCompletion() }
-    }
-
     /// Espera solo lo que queda de la animación y deja puesto el dibujo.
     pub fn terminar_vuelo(&mut self, falta: Duration, fondo: ([u8; 3], f32)) -> Result<()> {
         let Some(lugar) = self.en_vuelo.clone() else { return Ok(()) };

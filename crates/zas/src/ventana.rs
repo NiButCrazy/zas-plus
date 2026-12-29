@@ -27,6 +27,7 @@ pub const T_ESPERA: usize = 1;
 pub const T_ROTULO: usize = 2;
 pub const T_CUADRO: usize = 3;
 pub const T_GPU: usize = 4;
+pub const T_VUELO: usize = 5;
 const WM_MENSAJE: u32 = WM_APP;
 /// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa el lienzo de la GPU.
 const ESTILO_VENTANA: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);

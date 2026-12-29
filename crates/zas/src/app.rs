@@ -121,6 +121,8 @@ pub struct App {
     tamano: (usize, usize),
     gpu: Option<Gpu>,
     gpu_pedida: bool,
+    /// 开屏动画期间暂存背景，动画结束后由定时器收尾。
+    vuelo_fondo: Option<([u8; 3], f32)>,
     /// Ya se encargó todo lo que podía esperar a la primera foto.
     preparado: bool,
     fallos_gpu: u32,
@@ -171,6 +173,7 @@ impl App {
             tamano,
             gpu: None,
             gpu_pedida,
+            vuelo_fondo: None,
             fallos_gpu: 0,
             sin_esperar: false,
             aviso_pendiente: false,
@@ -651,6 +654,11 @@ impl App {
     }
 
     pub fn vencio(&mut self, temporizador: usize) {
+        if temporizador == ventana::T_VUELO {
+            self.terminar_vuelo();
+            self.tras_presentar();
+            return;
+        }
         match temporizador {
             ventana::T_ESPERA if !self.visible && self.esperando.is_some() => {
                 self.aviso_pendiente = true;
@@ -726,21 +734,23 @@ impl App {
             // Activarla después de Commit permite solapar el foco con la composición.
             ventana::mostrar_para_efecto(self.hwnd);
             marcar("inicio_efecto");
+            let fondo = self.fondo();
+            let comienzo = Instant::now();
             let fallo = self.gpu.as_ref().is_some_and(|g| g.iniciar_vuelo().is_err());
             ventana::activar(self.hwnd);
-            let fondo = self.fondo();
-            if fallo || self.gpu.as_ref().is_some_and(|g| g.esperar_vuelo().is_err()) {
+            if fallo {
                 self.perder_gpu();
             }
-            let comienzo = Instant::now();
             self.pintar();
-            let falta = dura.saturating_sub(comienzo.elapsed());
-            if self.gpu.as_mut().is_some_and(|g| g.terminar_vuelo(falta, fondo).is_err()) {
-                self.perder_gpu();
-            }
             if self.gpu.is_none() {
-                // Se perdió durante el dibujo o el relevo. Cubrir la espera con GDI.
+                // Se perdió durante el dibujo. Cubrir la espera con GDI.
                 self.pintar();
+            } else if !fallo {
+                let falta = dura.saturating_sub(comienzo.elapsed()).max(Duration::from_millis(1));
+                self.vuelo_fondo = Some(fondo);
+                ventana::temporizar(self.hwnd, ventana::T_VUELO, falta);
+                marcar("pintado");
+                return;
             }
             marcar("vuelo_compositor");
         } else {
@@ -750,6 +760,20 @@ impl App {
         }
         marcar("pintado");
         self.tras_presentar();
+    }
+
+    /// Efecto de apertura terminado: entrega el cuadro definitivo sin bloquear el bucle de mensajes.
+    fn terminar_vuelo(&mut self) {
+        let Some(fondo) = self.vuelo_fondo.take() else { return };
+        let fallo =
+            self.gpu.as_mut().is_some_and(|g| g.terminar_vuelo(Duration::ZERO, fondo).is_err());
+        if fallo {
+            self.perder_gpu();
+        }
+        if self.gpu.is_none() {
+            self.pintar();
+        }
+        marcar("vuelo_compositor");
     }
 
     fn tras_presentar(&mut self) {

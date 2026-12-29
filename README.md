@@ -7,7 +7,7 @@
 
 **双击，嗖的一下，图就开了。**
 
-**Zas Plus** 是基于 [reiterstahl/zas](https://github.com/reiterstahl/zas) 的 Windows 图片查看器分支，重点补充简体中文界面、欢迎页动画细节与 Windows 构建优化。
+**Zas Plus** 是基于 [reiterstahl/zas](https://github.com/reiterstahl/zas) 的 Windows 图片查看器分支，重点补充简体中文界面、软件设计细节与功能增强优化。
 
 [上游仓库](https://github.com/reiterstahl/zas) · [English](https://github.com/reiterstahl/zas/blob/main/README.md) · [Español](README.es.md)
 
