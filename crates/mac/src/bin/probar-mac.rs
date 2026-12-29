@@ -58,6 +58,17 @@ mod mac {
     const ARRIBA: u16 = 126;
     const RETORNO: u16 = 36;
 
+    /// Con el bloque magenta de las fotos y un texto de cada familia.
+    const DIBUJO: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <path fill="#fff" d="M0 0h400v300H0z"/>
+  <path fill="#ff00fe" d="M120 90h160v120H120z"/>
+  <g font-size="26" text-anchor="middle">
+    <text x="200" y="38" font-family="Helvetica, sans-serif">Un texto: ñandú, 你好</text>
+    <text x="200" y="74" font-family="serif" font-style="italic">otro en cursiva</text>
+    <text x="200" y="250" font-family="monospace" fill="#ff4d2e">Zas 1234</text>
+  </g>
+</svg>"##;
+
     struct Prueba {
         app: String,
         /// Lo que se le agrega a `open` para elegir el procesador.
@@ -173,9 +184,14 @@ mod mac {
             self.abrir("zas-24mp.jpg")?;
             let apaisada = self.ver_menos("la próxima abre en ventana", de_3_2 * 0.8)?;
             self.abrir("zas-12mp.jpg")?;
-            self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
+            let en_4_3 = self.ver_menos("otra foto con Zas ya abierto", de_4_3 * 0.8)?;
             self.abrir("heic/zas-12mp-vertical.heic")?;
             self.ver("HEIC: la vertical, derecha", vertical_en_ventana)?;
+            // Los textos se miran en la captura: qué fuentes hay depende de cada Mac.
+            let dibujo = self.salida.join("dibujo.svg");
+            std::fs::write(&dibujo, DIBUJO).map_err(|e| e.to_string())?;
+            self.lanzar(Some(dibujo), None)?;
+            self.ver("SVG con textos", en_4_3)?;
             // Otra foto con el mismo nombre, sin cerrar Zas.
             let cambia = self.salida.join("cambia.jpg");
             for (foto, que) in [("zas-24mp.jpg", "antes"), ("zas-12mp-vertical.jpg", "después")] {

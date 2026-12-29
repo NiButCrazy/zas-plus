@@ -9,9 +9,9 @@
 
 A simple image viewer for Windows and Mac with one obsession: showing your photo *now*.
 
-**[⬇ Download Zas 1.3.4 for Windows (.exe, 1 MB)](https://github.com/reiterstahl/zas/releases/download/v1.3.4/Instalar-Zas-1.3.4.exe)**
+**[⬇ Download Zas 1.4.0 for Windows (.exe, 2.3 MB)](https://github.com/reiterstahl/zas/releases/download/v1.4.0/Instalar-Zas-1.4.0.exe)**
 
-**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.3.4/Zas-portable-1.3.4.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
+**[zas.centeran.com](https://zas.centeran.com/)** · [For Mac (beta)](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) · [Portable version](https://github.com/reiterstahl/zas/releases/download/v1.4.0/Zas-portable-1.4.0.zip) · [All versions](https://github.com/reiterstahl/zas/releases)
 
 **English** · [Español](README.es.md)
 
@@ -44,7 +44,7 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 | Zas 1.3.1, with the opening effect | 92 | 92 | 91 | 88 |
 | IrfanView 4.73 | 177 | 214 | 290 | 202 |
 | Honeyview 5.53 | 224 | 259 | 293 | 231 |
-| JPEGView 1.3.46 | 181 | 276 | 418 | 177 |
+| JPEGView 1.4.06 | 181 | 276 | 418 | 177 |
 | QuickView 6.59.2.1 | 299 | 302 | 430 | 285 |
 | qView 7.1 | 258 | 317 | 444 | 262 |
 | nomacs 3.22.6 | 268 | 329 | 453 | 272 |
@@ -60,7 +60,7 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 | **Zas 1.0.0** | **118** | **147** | **151** |
 | Zas 1.0.0, see-through background | 123 | 151 | 155 |
 | Zas 1.0.0, with the opening effect | 223 | 212 | 226 |
-| JPEGView 1.3.46 | 194 | 332 | 471 |
+| JPEGView 1.4.06 | 194 | 332 | 471 |
 | QuickView 6.59.2.1 | 228 | 370 | 435 |
 | Honeyview 5.53 | 337 | 419 | 582 |
 | IrfanView 4.73 | 325 | 469 | 634 |
@@ -79,7 +79,7 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 | Zas 1.3.0, see-through background | 154 | 227 | 379 | 150 |
 | Zas 1.3.0, with the opening effect | 194 | 246 | 339 | 170 |
 | QuickView 6.59.2.1 | 279 | 595 | 553 | 278 |
-| JPEGView 1.3.46 | 366 | 595 | 1034 | 367 |
+| JPEGView 1.4.06 | 366 | 595 | 1034 | 367 |
 | FastStone 8.5 | 615 | 724 | 1147 | 696 |
 | XnView MP 1.12.4 | 638 | 762 | 1100 | 868 |
 | Honeyview 5.53 | 586 | 804 | 954 | 601 |
@@ -89,7 +89,7 @@ Milliseconds from launching the viewer until the photo is on screen. Lower is be
 | Windows Photos 2026.11120.10001.0 | 1498 | 1507 | 1566 | 1528 |
 | ImageGlass 8.7.10.26 | 3114 | 3924 | 5190 | 3346 |
 
-The first two run Windows 11, and the third one Windows 10. The 2020 laptop was measured on December 25, 2026, the entry-level one on the 26th, and the desktop on the 27th. Each number is the median of 10 to 60 openings of a JPEG already in the Windows file cache; the first opening of each viewer is left out. None of the 6,243 openings failed, counting the ones below.
+The first two run Windows 11, and the third one Windows 10. The 2020 laptop was measured on December 25, 2026, the entry-level one on the 26th, and the desktop on the 27th. Each number is the median of 10 to 60 openings of a JPEG already in the Windows file cache; the first opening of each viewer is left out. None of the 6,989 openings failed, counting the ones below.
 
 ### Other formats
 
@@ -118,17 +118,30 @@ The same on the entry-level laptop, median of 14 openings:
 | WebP, 12 MP | 1322 | 620 | **475** |
 | JPEG, 45 MP | 350 | 314 | **318** |
 
+And SVG, on the desktop on December 28, with version 1.4.0:
+
+| Drawing | Until it is on screen |
+|---|---:|
+| Four squares | 42 |
+| Four squares and one word | 48 |
+| [Tiger](https://commons.wikimedia.org/wiki/File:Ghostscript_Tiger.svg), 69 KB | 44 |
+| World map, 1.1 MB | 60 |
+| Periodic table, with 975 pieces of text | 79 |
+
+These are timed by Zas itself, not by the benchmark tool: median of 11 or 15 openings. Text needs the list of installed fonts, and this PC has more than a thousand: the first drawing with text after turning it on may take one to three seconds.
+
 The other viewers have not been measured with these formats yet.
 
-Every measurement: Zas 1.3.1 on the desktop, against [the other viewers](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x.csv), against [Windows Photos](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-fotos.csv), against [1.2.0 and 1.3.0](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-versiones.csv) and with [other formats](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-formatos.csv) · All viewers: [2020 laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) and [entry-level laptop](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u.csv) · Versions of Zas on the entry-level laptop: [default options](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u-versiones.csv) · Final image and memory: [desktop](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [How we measure](docs/measuring.md)
+Every measurement: Zas 1.4.0 on the desktop, against [1.3.1 and 1.3.4](docs/resultados/2026-12-28-zas-1.4.0-ryzen-9900x-versiones.csv), [repeated](docs/resultados/2026-12-28-zas-1.4.0-ryzen-9900x-repeticion.csv) and with [SVG](docs/resultados/2026-12-28-zas-1.4.0-ryzen-9900x-svg.csv) · Zas 1.3.1 on the desktop, against [the other viewers](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x.csv), against [Windows Photos](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-fotos.csv), against [1.2.0 and 1.3.0](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-versiones.csv) and with [other formats](docs/resultados/2026-12-27-zas-1.3.1-ryzen-9900x-formatos.csv) · All viewers: [2020 laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h.csv) and [entry-level laptop](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u.csv) · Versions of Zas on the entry-level laptop: [default options](docs/resultados/2026-12-26-zas-1.3.0-i3-4030u-versiones.csv) · Final image and memory: [desktop](docs/resultados/2026-12-25-zas-1.0.0-ryzen-9900x-detalle.csv) · [laptop](docs/resultados/2026-12-25-zas-1.0.0-i7-10875h-detalle.csv) · [How we measure](docs/measuring.md)
 
 **Read them with care:**
 
 - They are three PCs and eleven other viewers, ten on each. There are more viewers out there, and many other computers.
 - On the desktop, everything was measured the same morning, in three back-to-back runs. The numbers for Zas with the default options gather its 60 openings per photo; in the run with the other viewers alone, it took 38, 43, 45 and 38 ms. Windows Photos was measured separately a few minutes later, taking turns with Zas.
 - 1.2.0, 1.3.0 and 1.3.1 take the same time there: 43 ms each with the 24 MP photo, taking turns. The afternoon before, with a virtual machine open, 1.2.0 and 1.3.0 had taken 48.
+- 1.4.0 takes the same time as 1.3.1. On the 28th, taking turns with the 24 MP photo, 1.3.1 took 43 ms and 1.3.4 and 1.4.0 took 42. The table keeps the numbers of the 27th, the day the other viewers were measured. In the first of those two runs, 1.4.0 was still a test build that read the fonts for SVG more slowly; the rest was the same.
 - On the 2020 laptop, no version after 1.0.0 has been measured yet.
-- The fastest opening of 1.3.1 took 34 ms, with the 12 MP photo on the desktop. The tables show the median, which is what to expect.
+- The fastest opening of 1.4.0 took 30 ms, with the upright 12 MP photo on the desktop. The tables show the median, which is what to expect.
 - The opening effect has a cost: on the 2020 laptop, JPEGView shows the 12 MP photo sooner than Zas with the effect on.
 - With the opening effect, the clock stops when the photo is big enough to be recognized, while it is still growing. The effect finishes about 0.3 seconds after launch on the desktop and 0.4 on the 2020 laptop.
 - Zas is not the lightest on memory: 1.0.0 peaks at 190 to 330 MB with these photos. Honeyview stays at 40 MB or less.
@@ -152,20 +165,21 @@ Earlier runs, on the desktop: Zas 1.3.0 with [default options](docs/resultados/2
 
 - **Gallery:** browse the folder with the arrow keys. Neighboring photos are loaded ahead of time.
 - **Zoom:** scroll towards the cursor, drag to move around, double-click for actual size.
-- **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC and AVIF. Animated GIF, WebP and PNG files play.
+- **Formats:** JPEG, PNG, WebP, GIF, BMP, HEIC, AVIF and SVG. Animated GIF, WebP and PNG files play.
+- **SVG drawn for your screen**, text included, and sharp up to 8192 pixels when you zoom in. Zas never opens other files or websites that a drawing points to, and does not run its scripts or animations.
 - **True colors:** embedded color profiles, such as the Display P3 of iPhone photos, are converted to sRGB.
 - **Phone photos the right way up**, thanks to EXIF orientation.
 - **Full screen or window:** drag the window from anywhere on the photo. Zas remembers the mode, position and size you used last.
 - **Your background:** pick its color and how much of the desktop shows through.
 - **Opening effect (optional):** the photo grows from the spot you double-clicked, animated by Windows at your monitor's refresh rate.
 - **Your version at hand:** the last line of the right-click menu shows it, and opens a page in your browser that says whether there is a newer one. Zas itself never goes online.
-- **Small:** a program of about 2 MB with a 1 MB installer.
+- **Small:** a program of about 6 MB with a 2.3 MB installer.
 
 ![Zas showing a photo in full screen, with its name and position in the folder](docs/img/galeria.jpg)
 
 ## Status
 
-**Stable:** version 1.3.4. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
+**Stable:** version 1.4.0. Each release is tested on real Windows before it is published. If something does not work as it should, reports are welcome in [Issues](https://github.com/reiterstahl/zas/issues). If it is a security problem, please [report it in private](SECURITY.md).
 
 The viewer and the installer follow your Windows language: Spanish, or English for any other. You can also choose it from the menu.
 
@@ -173,15 +187,15 @@ The viewer and the installer follow your Windows language: Spanish, or English f
 
 Requires 64-bit Windows 10 or later.
 
-1. Download `Instalar-Zas-1.3.4.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
+1. Download `Instalar-Zas-1.4.0.exe` from [Releases](https://github.com/reiterstahl/zas/releases) and run it. It installs for your user only and does not ask for administrator rights.
 2. Choose whether you want the opening effect.
 3. On the last page, leave **Choose Zas as the default viewer** checked. Windows Settings opens so you can confirm it: Windows does not let any program do this on its own.
 
-The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.3.4.zip`: unzip it and drop a photo on `zas.exe`.
+The installer is not code-signed, so Windows SmartScreen may show a warning. There is also a portable version, `Zas-portable-1.4.0.zip`: unzip it and drop a photo on `zas.exe`.
 
 ### Mac (beta)
 
-For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.3.2-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
+For macOS 12 or later, on Apple Silicon or Intel. Download `Zas-1.4.0-mac.dmg` from [the beta's page](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) and drag Zas onto Applications. The beta has no Apple signature, so macOS blocks it the first time: the file `Leeme - Read me.txt`, inside the download, explains how to open it.
 
 It has been tested on macOS 15 and 26, on GitHub's machines. The background options and the opening effect are only on Windows for now.
 
@@ -238,17 +252,18 @@ The defaults are the fastest combination. Transparency and the opening effect ad
 
 ## How we test it
 
-Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.3.4:
+Being fast is worth nothing if a photo looks wrong or a damaged file closes the viewer. This is what Zas has gone through, up to version 1.4.0:
 
 | Test | What it checks | Result |
 |---|---|---|
 | Real photos | 129 JPEGs from real cameras and phones, compared with [Pillow](https://python-pillow.org), an independent decoder: size, orientation and colors | All 129 match |
-| Random files | More than 11 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
+| Random files | More than 27 million damaged or made-up files thrown at the decoders | Found a damaged PNG that could close Zas. Fixed, and it has not failed since |
+| Malicious SVG | 17 small drawings made to use up the memory or never finish, and others that point to outside files | All rejected or drawn in a fraction of a second, and nothing outside is opened |
 | Parallel JPEG | Every strip and every progressive pass decoded on several cores, against the same photo decoded in order | Identical, pixel by pixel |
 | Real Windows | Installs, opens, zooms, rotates, moves the window and uninstalls, like a person would, on Windows Server. HEIC, AVIF, color profiles and animations, also on Windows 11 | Passes |
 | Flicker | Watches the screen during 48 openings, with every background and effect, and with a slow graphics card | No flicker |
 | Planted libraries | Leaves copies of 26 Windows libraries next to the program, to see whether Zas loads any instead of the system ones | None |
-| Speed | 1.3.4 against 1.3.3, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
+| Speed | 1.4.0 against 1.3.4, on GitHub virtual machines, from launch to photo on screen | About the same, with and without the opening effect |
 
 The random-file test runs again every week. Everything is in this repository: see [Build](#build) to repeat it.
 
@@ -263,6 +278,7 @@ The random-file test runs again every week. Everything is in this repository: se
 | DirectComposition | Translucent background and opening effect |
 | [libjpeg-turbo](https://libjpeg-turbo.org) | JPEG decoding with SIMD instructions |
 | [image](https://github.com/image-rs/image) | PNG, WebP, GIF and BMP |
+| [resvg](https://github.com/linebender/resvg) | SVG |
 | [moxcms](https://github.com/awxkee/moxcms) | Color profiles |
 | Windows Imaging Component | HEIC and AVIF |
 | [NSIS](https://nsis.sourceforge.io) | Installer |
@@ -308,6 +324,7 @@ Wine timings say nothing about Windows. For real numbers, see [How we measure](d
 - [x] Faster decoding of large JPEGs
 - [x] Animated images and color profiles
 - [x] HEIC and AVIF
+- [x] SVG
 - [x] First published comparison, against ten other viewers
 - [x] Tests with random files and with photos from real cameras and phones
 - [x] Second comparison, also on a more modest laptop

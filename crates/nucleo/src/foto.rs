@@ -10,6 +10,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
+mod svg;
 mod webp;
 
 /// Por qué no se pudo abrir una foto. El texto lo pone cada interfaz, en su idioma.
@@ -192,6 +193,11 @@ pub fn interpretar(
         };
         let (mapa, original) =
             jpeg::decodificar(datos, max, factores, hilos, perfil.as_ref(), &derecha)?;
+        (mapa, original, o, None)
+    } else if svg::es(datos) {
+        let o = Orientacion::NORMAL.girar(giro);
+        let max = o.dimensiones(destino.0, destino.1);
+        let (mapa, original) = svg::abrir(datos, max, fondo, hilos, permiso)?;
         (mapa, original, o, None)
     } else {
         animada = puede_moverse(datos);

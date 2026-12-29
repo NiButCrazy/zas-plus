@@ -146,14 +146,15 @@ version() {
 
 formatos() {
   mkdir -p /tmp/f; cp /tools/muestras/* /tmp/f/
-  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.png, p3.avif, p3.heic, p3.jpg
+  # Orden de la carpeta: girada.avif, girada.heic, mueve.gif, mueve.webp, nada.png, p3.avif, p3.heic, p3.jpg, zas.svg
   (wine zas.exe 'Z:\tmp\f\mueve.gif' &)
   espera_titulo 'mueve.gif - Zas'; sleep 2; espera_alternancia gif
   tecla Right; espera_titulo 'mueve.webp - Zas'; espera_alternancia webp
   tecla 1; espera_alternancia 'webp con zoom'; tecla 0
   # Gris con perfil, transparente a la izquierda: el fondo no puede cambiar de color.
   tecla Right; espera_titulo 'nada.png - Zas'; espera_color 'gris, fondo' 860 540 16181d; espera_color 'gris, foto' 1060 540 808080
-  tecla End; espera_titulo 'p3.jpg - Zas'; sleep 0.5; foto formatos-p3
+  tecla End; espera_titulo 'zas.svg - Zas'; espera_color 'svg, rojo' 600 270 ff0000; espera_color 'svg, azul' 600 810 0000ff; foto formatos-svg
+  tecla Left; espera_titulo 'p3.jpg - Zas'; sleep 0.5; foto formatos-p3
   local c; c=$(color 960 540); case $c in d[012]9[2345]5[abcd]) ;; *) echo "FALLA: perfil P3: $c" ;; esac
   # Wine no trae los códecs: tiene que decir cuáles faltan.
   tecla Home; espera_titulo 'girada.avif - Zas'; espera_blanco 'falta AVIF' 460 480 1000x120; foto formatos-falta-avif
@@ -306,7 +307,7 @@ instalador() {
   ls "$dir"
   for f in zas.exe LICENCIAS.txt Desinstalar.exe; do [ -f "$dir/$f" ] || echo "FALLA: falta $f"; done
   local c='HKCU\Software\Classes' x
-  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP heic:HEIC hif:HEIC avif:AVIF; do
+  for x in jpg:JPEG jpeg:JPEG png:PNG webp:WebP gif:GIF bmp:BMP heic:HEIC hif:HEIC avif:AVIF svg:SVG; do
     valor abrir-con "$c\\.${x%:*}\\OpenWithProgids" "Zas.${x#*:}" "Zas.${x#*:}"
     valor capacidad 'HKCU\Software\Zas\Capabilities\FileAssociations' ".${x%:*}" "Zas.${x#*:}"
     valor orden "$c\\Zas.${x#*:}\\shell\\open\\command" - '\zas.exe" "%1"'

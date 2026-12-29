@@ -42,4 +42,10 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "svg"
+path = "blancos/svg.rs"
+test = false
+doc = false
+bench = false
 [workspace]
