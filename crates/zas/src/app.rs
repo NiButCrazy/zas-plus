@@ -363,6 +363,7 @@ impl App {
                         self.tamano,
                         foto.original,
                         preferencias::auto_zoom(),
+                        preferencias::auto_zoom_threshold() as f64,
                     );
                     ventana::titular(self.hwnd, &ruta);
                 }
@@ -599,6 +600,7 @@ impl App {
                 self.tamano,
                 m.foto.original,
                 preferencias::auto_zoom(),
+                preferencias::auto_zoom_threshold() as f64,
             );
         }
         self.pedir();

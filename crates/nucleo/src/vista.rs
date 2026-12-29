@@ -13,19 +13,25 @@ pub struct Vista {
     ajustada: bool,
     /// 是否根据图片尺寸自动放大小图。
     auto_zoom: bool,
+    /// 自动缩放的长边阈值及目标尺寸。
+    auto_zoom_threshold: f64,
 }
 
 const ESCALA_MAXIMA: f64 = 32.0;
-/// 自动缩放时小图短边目标显示尺寸。
-const AUTO_ZOOM_TARGET: f64 = 512.0;
+const DEFAULT_AUTO_ZOOM_THRESHOLD: f64 = 512.0;
 
 impl Vista {
     pub fn nueva(ventana: (usize, usize), foto: (usize, usize)) -> Self {
-        Self::nueva_con_auto(ventana, foto, false)
+        Self::nueva_con_auto(ventana, foto, false, DEFAULT_AUTO_ZOOM_THRESHOLD)
     }
 
-    /// 创建设图视图；`auto_zoom` 开启时，小图会按短边放大到目标尺寸。
-    pub fn nueva_con_auto(ventana: (usize, usize), foto: (usize, usize), auto_zoom: bool) -> Self {
+    /// 创建设图视图；`auto_zoom` 开启时，长边小于阈值的图片会放大到阈值。
+    pub fn nueva_con_auto(
+        ventana: (usize, usize),
+        foto: (usize, usize),
+        auto_zoom: bool,
+        auto_zoom_threshold: f64,
+    ) -> Self {
         let mut view = Self {
             ventana: (ventana.0.max(1) as f64, ventana.1.max(1) as f64),
             foto: (foto.0.max(1) as f64, foto.1.max(1) as f64),
@@ -33,6 +39,7 @@ impl Vista {
             origen: (0.0, 0.0),
             ajustada: true,
             auto_zoom,
+            auto_zoom_threshold: auto_zoom_threshold.max(0.0),
         };
         view.ajustar();
         view
@@ -115,6 +122,7 @@ impl Vista {
             ),
             ajustada: false,
             auto_zoom: self.auto_zoom,
+            auto_zoom_threshold: self.auto_zoom_threshold,
         };
         view.acomodar();
         view
@@ -140,11 +148,12 @@ impl Vista {
         if !self.auto_zoom {
             return minima;
         }
-        let short_side = self.foto.0.min(self.foto.1);
-        let target = AUTO_ZOOM_TARGET / short_side;
-        if target <= 1.0 {
+        // 长边达到阈值时跳过自动缩放，保持正常的窗口适应显示。
+        let long_side = self.foto.0.max(self.foto.1);
+        if long_side >= self.auto_zoom_threshold {
             return minima;
         }
+        let target = self.auto_zoom_threshold / long_side;
         let window_fit = (self.ventana.0 / self.foto.0).min(self.ventana.1 / self.foto.1);
         target.min(ESCALA_MAXIMA).min(window_fit).max(minima)
     }
@@ -232,28 +241,36 @@ mod pruebas {
 
     #[test]
     fn auto_zoom_enlarges_small_images() {
-        let view = Vista::nueva_con_auto((1920, 1080), (16, 16), true);
+        let view = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 512.0);
         assert_eq!(view.escala(), 32.0);
         assert!(view.esta_ajustada());
         assert_eq!(view.rectangulo(), (704.0, 284.0, 512.0, 512.0));
-        let medium = Vista::nueva_con_auto((1920, 1080), (256, 256), true);
+        let medium = Vista::nueva_con_auto((1920, 1080), (256, 256), true, 512.0);
         assert_eq!(medium.escala(), 2.0);
-        let normal = Vista::nueva_con_auto((1920, 1080), (800, 800), true);
+        let normal = Vista::nueva_con_auto((1920, 1080), (800, 800), true, 512.0);
         assert_eq!(normal.escala(), 1.0);
+        let wide = Vista::nueva_con_auto((1920, 1080), (400, 300), true, 512.0);
+        assert_eq!(wide.escala(), 1.28);
+        assert_eq!(wide.rectangulo(), (704.0, 348.0, 512.0, 384.0));
+        let custom = Vista::nueva_con_auto((1920, 1080), (400, 300), true, 1000.0);
+        assert_eq!(custom.escala(), 2.5);
+        assert_eq!(custom.rectangulo(), (460.0, 165.0, 1000.0, 750.0));
     }
 
     #[test]
     fn auto_zoom_respects_window_and_max_scale() {
-        let small_window = Vista::nueva_con_auto((300, 300), (16, 16), true);
+        let small_window = Vista::nueva_con_auto((300, 300), (16, 16), true, 512.0);
         assert_eq!(small_window.escala(), 18.75);
         assert_eq!(small_window.rectangulo(), (0.0, 0.0, 300.0, 300.0));
-        let tiny = Vista::nueva_con_auto((1920, 1080), (8, 8), true);
+        let tiny = Vista::nueva_con_auto((1920, 1080), (8, 8), true, 512.0);
         assert_eq!(tiny.escala(), ESCALA_MAXIMA);
+        let disabled = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 0.0);
+        assert_eq!(disabled.escala(), 1.0);
     }
 
     #[test]
     fn auto_zoom_allows_zoom_out_to_100_percent() {
-        let mut view = Vista::nueva_con_auto((1920, 1080), (16, 16), true);
+        let mut view = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 512.0);
         view.escalar_en((960.0, 540.0), 1.0);
         assert_eq!(view.escala(), 1.0);
         assert!(!view.esta_ajustada());

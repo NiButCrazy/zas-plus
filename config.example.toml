@@ -18,6 +18,9 @@ zoom_animation = true
 # 是否根据尺寸自动放大小图（默认开启）
 auto_zoom = true
 
+# 自动缩放阈值：按图片长边判断，长边小于该值的图片会放大到该值（默认 512）
+auto_zoom_threshold = 512
+
 [background]
 # 背景颜色，格式为 #RRGGBB
 color = "#16181D"
