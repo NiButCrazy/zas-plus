@@ -122,7 +122,7 @@ static ESPANOL: Textos = Textos {
     sin_configuracion: "No se pudo abrir la configuración",
     cerrar: "Cerrar\tEsc",
     ver_si_hay_nueva: "Ver si hay una nueva",
-    pagina_version: concat!("https://zas.centeran.com/es/version/#", env!("CARGO_PKG_VERSION")),
+    pagina_version: "https://github.com/NiButCrazy/zas-plus/releases/latest",
     sin_navegador: "No se pudo abrir el navegador",
 
     filtro_imagenes: "Imágenes",
@@ -173,7 +173,7 @@ static INGLES: Textos = Textos {
     sin_configuracion: "Could not open the configuration file",
     cerrar: "Close\tEsc",
     ver_si_hay_nueva: "Check for a newer one",
-    pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
+    pagina_version: "https://github.com/NiButCrazy/zas-plus/releases/latest",
     sin_navegador: "Could not open the browser",
 
     filtro_imagenes: "Images",
@@ -218,7 +218,7 @@ static ZHCN: Textos = Textos {
     sin_configuracion: "无法打开配置文件",
     cerrar: "关闭\tEsc",
     ver_si_hay_nueva: "检查是否有新版本",
-    pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
+    pagina_version: "https://github.com/NiButCrazy/zas-plus/releases/latest",
     sin_navegador: "无法打开浏览器",
 
     filtro_imagenes: "图片",
