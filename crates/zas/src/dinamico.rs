@@ -4,7 +4,7 @@ use crate::gdi;
 use crate::idioma::textos;
 use std::ffi::{OsString, c_void};
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::{D2D1_CREATION_PROPERTIES, ID2D1Device};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE, D3D_FEATURE_LEVEL};
@@ -63,13 +63,21 @@ pub fn esperar_a_dwm() -> Result<()> {
 }
 
 pub fn abrir_en_navegador(hwnd: HWND, direccion: &str) -> Result<()> {
+    abrir_con_shell(hwnd, direccion)
+}
+
+pub fn abrir_archivo(hwnd: HWND, ruta: &Path) -> Result<()> {
+    abrir_con_shell(hwnd, &ruta.to_string_lossy())
+}
+
+fn abrir_con_shell(hwnd: HWND, destino: &str) -> Result<()> {
     type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
     const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
     let nada = PCWSTR::null();
     let resultado = unsafe {
         let f: F = std::mem::transmute(funcion(w!("shell32.dll"), s!("ShellExecuteW"))?);
-        let direccion = HSTRING::from(direccion);
-        f(hwnd, w!("open"), PCWSTR(direccion.as_ptr()), nada, nada, MOSTRAR)
+        let destino = HSTRING::from(destino);
+        f(hwnd, w!("open"), PCWSTR(destino.as_ptr()), nada, nada, MOSTRAR)
     };
     // Hasta 32 es un error; desde ahí, solo significa que salió bien.
     if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }

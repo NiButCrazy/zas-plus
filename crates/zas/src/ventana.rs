@@ -4,7 +4,7 @@ use crate::adelanto;
 use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
 use crate::menu::{self, Accion};
-use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
+use crate::preferencias::{self, Aspecto, Lugar};
 use crate::tiempos::marcar;
 use crate::{apertura, dinamico, gdi};
 use std::cell::{Cell, RefCell};
@@ -102,6 +102,10 @@ fn politica(cual: PROCESS_MITIGATION_POLICY, valor: u32) {
 }
 
 pub fn ejecutar() {
+    if std::env::args_os().skip(1).any(|a| a.to_str() == Some("--reset")) {
+        preferencias::restablecer();
+        return;
+    }
     marcar("inicio");
     solo_bibliotecas_del_sistema();
     rechazar_intrusos();
@@ -165,6 +169,8 @@ pub fn ejecutar() {
 fn leer_opciones(cursor: POINT) -> Opciones {
     let mut o = Opciones::default();
     let (mut efecto, mut medicion) = (None, false);
+    let mut ruta_config = None;
+    let mut sin_config = false;
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -181,13 +187,17 @@ fn leer_opciones(cursor: POINT) -> Opciones {
             }
             Some("--demora-gpu") => o.demora_gpu = milisegundos(args.next()),
             Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
+            Some("--config") => ruta_config = args.next().map(PathBuf::from),
+            Some("--no-config") => sin_config = true,
             // Absoluta, para poder leer su carpeta y compararla con lo que haya adentro.
             _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
         }
     }
     if medicion {
+        preferencias::iniciar(None, true);
         return o; // como recién instalado, salvo lo que se quiera medir
     }
+    preferencias::iniciar(ruta_config.as_deref(), sin_config);
     o.en_ventana = preferencias::abrir_en_ventana();
     o.aspecto = preferencias::aspecto();
     let dura = efecto.or_else(|| preferencias::efecto().then_some(apertura::DURACION));
@@ -558,7 +568,6 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
         VK_ADD | VK_OEM_PLUS => con_app(|a| a.zoom(1.0, None)),
         VK_SUBTRACT | VK_OEM_MINUS => con_app(|a| a.zoom(-1.0, None)),
         VK_R if !repetida && !ctrl => con_app(App::girar),
-        VK_E if !repetida => con_app(App::alternar_efecto),
         VK_0 | VK_NUMPAD0 => con_app(App::ajustar),
         VK_1 | VK_NUMPAD1 => con_app(|a| a.escala_real(None)),
         VK_RETURN if con_app(|a| a.en_bienvenida()) == Some(true) => {
@@ -695,9 +704,8 @@ fn llevar_ventana(hwnd: HWND, antes: (i32, i32), ahora: (i32, i32), botones: WPA
 }
 
 fn cambiar_idioma(i: Idioma) {
-    let guardado = preferencias::guardar_idioma(i);
     idioma::aplicar(i);
-    con_app(|a| a.cambiar_idioma(guardado));
+    con_app(|a| a.cambiar_idioma());
 }
 
 /// `punto` está en coordenadas de pantalla, o es (-1, -1) si se pidió con el teclado.
@@ -713,17 +721,14 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     let estado = menu::Estado {
         hay_foto,
         completa: a_pantalla_completa(hwnd),
-        efecto: preferencias::efecto(),
         aspecto,
-        al_abrir: preferencias::al_abrir(),
-        idioma: preferencias::idioma(),
+        idioma: idioma::elegida(),
     };
     let cambiar = |nuevo: Aspecto| con_app(|a| a.cambiar_aspecto(nuevo));
     match menu::elegir(hwnd, p, &estado) {
         Some(Accion::AlternarVentana) => alternar_pantalla_completa(hwnd),
         Some(Accion::AbrirOtra) => elegir(hwnd),
         Some(Accion::Girar) => _ = con_app(App::girar),
-        Some(Accion::AlternarEfecto) => _ = con_app(App::alternar_efecto),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
         }
@@ -733,19 +738,18 @@ fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
                 cambiar(Aspecto { color, ..aspecto });
             }
         }
-        Some(Accion::AlAbrir(m)) => {
-            let texto = match m {
-                _ if !preferencias::guardar_al_abrir(m) => textos().sin_guardar,
-                AlAbrir::Ultima => textos().abriran_como_ultima,
-                AlAbrir::Completa => textos().abriran_completas,
-                AlAbrir::Ventana => textos().abriran_en_ventana,
-            };
-            con_app(|a| {
-                a.rotular(texto.into());
-                a.pintar();
-            });
-        }
         Some(Accion::Idioma(i)) => cambiar_idioma(i),
+        Some(Accion::Configuracion) => {
+            let abierto = preferencias::archivo_para_editar()
+                .ok_or(())
+                .and_then(|ruta| dinamico::abrir_archivo(hwnd, &ruta).map_err(|_| ()));
+            if abierto.is_err() {
+                con_app(|a| {
+                    a.rotular(textos().sin_configuracion.into());
+                    a.pintar();
+                });
+            }
+        }
         Some(Accion::Cerrar) => destruir(hwnd),
         // Se conecta el navegador, y solo si se pide: Zas nunca usa la red.
         Some(Accion::VerSiHayNueva) => {

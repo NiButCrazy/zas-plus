@@ -1225,6 +1225,7 @@ name = "zas"
 version = "1.4.0"
 dependencies = [
  "embed-resource",
+ "toml",
  "windows",
  "windows-numerics",
  "zas-nucleo",

@@ -25,7 +25,7 @@
   - Español
   - English
   - 简体中文
-- 语言选择会写入注册表保存。
+- 语言默认值通过配置文件 `config.toml` 的 `language` 设置；右键菜单中的切换只对当前会话生效。
 - 多语言采用**表驱动**设计，而不是层层嵌套的条件判断：
   - `Idioma::OPCIONES` 集中定义菜单顺序；
   - `LENGUAS` 表集中管理每种语言的显示名、Windows 语言 ID、文案、DirectWrite 字体和区域设置；
@@ -57,6 +57,29 @@
 ### 4. 应用图标
 
 - 更新 Windows 应用图标 `arte/zas.ico`。
+
+### 5. TOML 配置文件
+
+- 类似 mpv，设置通过配置文件提供，没有设置窗口：
+  - 默认路径：`%APPDATA%\Zas\config.toml`
+  - 格式：TOML
+  - 程序只在启动时读取，不会自动写回；修改后重新打开 Zas 生效
+  - 可使用 `--config <路径>` 指定其他配置文件，或 `--no-config` 忽略配置文件
+- 配置文件不存在时，首次启动会自动创建默认的 `config.toml`；配置文件解析失败时回退默认设置并在界面提示，不会阻止启动。
+- 右键菜单保留窗口、背景、透明度、语言等即时操作，但只影响当前会话；旧版菜单中的“打开方式”和“开屏动画”设置改由配置文件控制。
+- 右键菜单新增「设置」：使用系统默认程序打开当前使用的 `config.toml`；`--config` 指定的文件不存在时会先按默认模板创建，`--no-config` 时不打开并提示。
+- 命令行支持 `--reset`：将 `config.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 下保存的窗口状态（以及旧版设置值），执行后直接退出，不打开窗口。
+- 示例配置见仓库根目录的 `config.example.toml`。
+
+#### 注册表状态
+
+程序只会从注册表 `HKCU\Software\Zas` 读取以下自动状态，不用于保存常规配置：
+
+- `Ventana`（`REG_BINARY`）：7 个 32 位整数，依次为窗口左、上、右、下坐标、是否最大化、内容区宽度、内容区高度；用于恢复上次窗口位置和大小。
+- `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
+- `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
+
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`[background]`）均只从 `config.toml` 读取。
 
 ## 构建
 

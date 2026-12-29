@@ -1,7 +1,7 @@
 //! Menú del clic derecho: lo poco que se puede elegir en Zas, sin ventana de opciones.
 
 use crate::idioma::{self, Idioma, textos};
-use crate::preferencias::{AlAbrir, Aspecto};
+use crate::preferencias::Aspecto;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result, w};
@@ -12,12 +12,11 @@ pub enum Accion {
     AlternarVentana,
     AbrirOtra,
     Girar,
-    AlternarEfecto,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
-    AlAbrir(AlAbrir),
     Idioma(Idioma),
+    Configuracion,
     Cerrar,
     VerSiHayNueva,
 }
@@ -26,16 +25,13 @@ pub enum Accion {
 pub struct Estado {
     pub hay_foto: bool,
     pub completa: bool,
-    pub efecto: bool,
     pub aspecto: Aspecto,
-    pub al_abrir: AlAbrir,
     pub idioma: Idioma,
 }
 
 // En el mismo orden que sus nombres en `Textos`.
 const TRANSPARENCIAS: [u8; 5] = [0, 20, 40, 60, 80];
 const COLORES: [[u8; 3]; 4] = [TINTA, [0; 3], [0x80; 3], [0xFF; 3]];
-const MODOS: [AlAbrir; 3] = [AlAbrir::Ultima, AlAbrir::Completa, AlAbrir::Ventana];
 
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
 pub fn elegir(hwnd: HWND, donde: POINT, e: &Estado) -> Option<Accion> {
@@ -83,15 +79,11 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     let propio = !COLORES.contains(&e.aspecto.color);
     renglon(s, t.otro_color, propio, Accion::OtroColor)?;
-    let s = submenu(t.al_abrir)?;
-    for (texto, m) in t.modos.into_iter().zip(MODOS) {
-        renglon(s, texto, e.al_abrir == m, Accion::AlAbrir(m))?;
-    }
-    renglon(menu, t.efecto, e.efecto, Accion::AlternarEfecto)?;
     let s = submenu(t.idioma)?;
     for i in Idioma::OPCIONES {
         renglon(s, idioma::nombre(i), e.idioma == i, Accion::Idioma(i))?;
     }
+    renglon(menu, t.configuracion, false, Accion::Configuracion)?;
     separar()?;
     renglon(menu, t.cerrar, false, Accion::Cerrar)?;
     separar()?;

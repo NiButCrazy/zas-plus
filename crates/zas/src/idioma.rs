@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use zas_nucleo::{Error, Formato};
 
-/// Lo elegido en el menú. El valor numérico es el que se guarda en el registro.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// El idioma elegido para esta sesión. En disco se guarda como texto en `config.toml`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
 pub enum Idioma {
     /// El de Windows: si no hay traducción para ese idioma, inglés.
@@ -48,13 +48,8 @@ struct Lengua {
 pub struct Textos {
     pub invitacion: &'static str,
     pub aviso_menu: &'static str,
-    pub sin_guardar: &'static str,
+    pub config_invalida: &'static str,
     pub sin_translucido: &'static str,
-    pub efecto_si: &'static str,
-    pub efecto_no: &'static str,
-    pub abriran_como_ultima: &'static str,
-    pub abriran_completas: &'static str,
-    pub abriran_en_ventana: &'static str,
     pub sin_ventana: &'static str,
 
     pub ver_en_ventana: &'static str,
@@ -66,11 +61,10 @@ pub struct Textos {
     pub color: &'static str,
     pub colores: [&'static str; 4],
     pub otro_color: &'static str,
-    pub al_abrir: &'static str,
-    pub modos: [&'static str; 3],
-    pub efecto: &'static str,
     pub idioma: &'static str,
     pub idioma_automatico: &'static str,
+    pub configuracion: &'static str,
+    pub sin_configuracion: &'static str,
     pub cerrar: &'static str,
     pub ver_si_hay_nueva: &'static str,
     /// La versión va después del «#»: el navegador no se la manda a nadie.
@@ -93,13 +87,8 @@ pub struct Textos {
 static ESPANOL: Textos = Textos {
     invitacion: "Soltá una imagen acá, o hacé clic para elegirla",
     aviso_menu: "Clic derecho: ventana, fondo y más opciones",
-    sin_guardar: "No se pudo guardar la preferencia",
+    config_invalida: "No se pudo leer la configuración; se usan los valores de fábrica",
     sin_translucido: "Esta PC no admite el fondo traslúcido",
-    efecto_si: "Efecto de apertura: activado",
-    efecto_no: "Efecto de apertura: desactivado",
-    abriran_como_ultima: "Las fotos se abrirán como la última vez",
-    abriran_completas: "Las fotos se abrirán a pantalla completa",
-    abriran_en_ventana: "Las fotos se abrirán en ventana",
     sin_ventana: "Zas no pudo abrir su ventana.",
 
     ver_en_ventana: "Ver en ventana\tF",
@@ -111,11 +100,10 @@ static ESPANOL: Textos = Textos {
     color: "Color del fondo",
     colores: ["Tinta de Zas", "Negro", "Gris", "Blanco"],
     otro_color: "Otro color…",
-    al_abrir: "Al abrir una foto",
-    modos: ["Como la última vez", "Siempre a pantalla completa", "Siempre en ventana"],
-    efecto: "Efecto de apertura\tE",
     idioma: "Idioma (Language)",
     idioma_automatico: "El de Windows",
+    configuracion: "Configuración",
+    sin_configuracion: "No se pudo abrir la configuración",
     cerrar: "Cerrar\tEsc",
     ver_si_hay_nueva: "Ver si hay una nueva",
     pagina_version: concat!("https://zas.centeran.com/es/version/#", env!("CARGO_PKG_VERSION")),
@@ -139,13 +127,8 @@ static ESPANOL: Textos = Textos {
 static INGLES: Textos = Textos {
     invitacion: "Drop an image here, or click to choose one",
     aviso_menu: "Right-click for window, background and more options",
-    sin_guardar: "Your preference could not be saved",
+    config_invalida: "Could not read the configuration; using factory defaults",
     sin_translucido: "This PC does not support the translucent background",
-    efecto_si: "Opening effect: on",
-    efecto_no: "Opening effect: off",
-    abriran_como_ultima: "Photos will open the way you last used",
-    abriran_completas: "Photos will open in full screen",
-    abriran_en_ventana: "Photos will open in a window",
     sin_ventana: "Zas could not open its window.",
 
     ver_en_ventana: "View in a window\tF",
@@ -157,11 +140,10 @@ static INGLES: Textos = Textos {
     color: "Background color",
     colores: ["Zas ink", "Black", "Gray", "White"],
     otro_color: "Other color…",
-    al_abrir: "When opening a photo",
-    modos: ["Same as last time", "Always full screen", "Always in a window"],
-    efecto: "Opening effect\tE",
     idioma: "Language (Idioma)",
     idioma_automatico: "Same as Windows",
+    configuracion: "Settings",
+    sin_configuracion: "Could not open the configuration file",
     cerrar: "Close\tEsc",
     ver_si_hay_nueva: "Check for a newer one",
     pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
@@ -185,13 +167,8 @@ static INGLES: Textos = Textos {
 static ZHCN: Textos = Textos {
     invitacion: "将图片拖到此处，或点击选择一张",
     aviso_menu: "右键点击可设置窗口、背景等更多选项",
-    sin_guardar: "无法保存您的偏好设置",
+    config_invalida: "配置文件无法读取，已使用默认设置",
     sin_translucido: "此电脑不支持半透明背景",
-    efecto_si: "打开效果：开",
-    efecto_no: "打开效果：关",
-    abriran_como_ultima: "照片将按照您上次使用的方式打开",
-    abriran_completas: "照片将以全屏方式打开",
-    abriran_en_ventana: "照片将在窗口中打开",
     sin_ventana: "Zas 无法打开其窗口。",
 
     ver_en_ventana: "在窗口中查看\tF",
@@ -203,11 +180,10 @@ static ZHCN: Textos = Textos {
     color: "背景颜色",
     colores: ["Zas 墨色", "黑色", "灰色", "白色"],
     otro_color: "其他颜色…",
-    al_abrir: "打开照片时",
-    modos: ["与上次相同", "始终全屏", "始终在窗口中"],
-    efecto: "打开效果\tE",
     idioma: "语言",
     idioma_automatico: "与 Windows 相同",
+    configuracion: "设置",
+    sin_configuracion: "无法打开配置文件",
     cerrar: "关闭\tEsc",
     ver_si_hay_nueva: "检查是否有新版本",
     pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
@@ -263,11 +239,25 @@ const POR_DEFECTO: usize = 1;
 /// 0: todavía sin aplicar; 1..=LENGUAS.len(): posición en `LENGUAS` más uno.
 /// Así nadie paga por averiguar el idioma hasta que hace falta un texto.
 static ACTIVA: AtomicU8 = AtomicU8::new(0);
+/// Lo elegido en el menú para esta sesión, antes de resolver `Automatico`.
+static ELEGIDA: AtomicU8 = AtomicU8::new(u8::MAX);
+
+/// Idioma elegido en esta sesión. Arranca con el de `config.toml`; el menú puede cambiarlo sin
+/// tocar el archivo.
+pub fn elegida() -> Idioma {
+    let guardada = ELEGIDA.load(Ordering::Relaxed);
+    if guardada != u8::MAX {
+        return Idioma::desde_valor(guardada as u32);
+    }
+    let inicial = preferencias::idioma();
+    ELEGIDA.store(inicial as u8, Ordering::Relaxed);
+    inicial
+}
 
 fn activa() -> &'static Lengua {
     let i = ACTIVA.load(Ordering::Relaxed);
     if i == 0 {
-        aplicar(preferencias::idioma());
+        aplicar(elegida());
         return activa();
     }
     &LENGUAS[i as usize - 1]
@@ -305,6 +295,7 @@ pub fn nombre(i: Idioma) -> &'static str {
 }
 
 pub fn aplicar(i: Idioma) {
+    ELEGIDA.store(i as u8, Ordering::Relaxed);
     let elegida = resolver(i);
     let pos = LENGUAS.iter().position(|l| l.idioma == elegida.idioma).unwrap_or(POR_DEFECTO);
     ACTIVA.store(pos as u8 + 1, Ordering::Relaxed);

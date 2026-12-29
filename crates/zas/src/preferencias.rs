@@ -1,27 +1,40 @@
-//! Lo que Zas recuerda entre una vez y otra, en `HKCU\Software\Zas`.
+//! Configuración del usuario en `%APPDATA%\Zas\config.toml` y estado de la ventana en
+//! `HKCU\Software\Zas`.
+//!
+//! Si `config.toml` no existe, se crea una vez con la plantilla comentada. La configuración solo se
+//! lee al arrancar; el estado que el programa guarda solo (posición de la ventana, último modo y
+//! primer uso) sigue en el registro. `--reset` restaura la plantilla y borra ese estado.
 
 use crate::dinamico::funcion;
 use crate::idioma::Idioma;
 use std::ffi::c_void;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use windows::Win32::Foundation::RECT;
 use windows::core::{PCWSTR, s, w};
 use zas_nucleo::marca::TINTA;
 
 const CLAVE: PCWSTR = w!("Software\\Zas");
-const EFECTO: PCWSTR = w!("EfectoApertura");
 const MODO: PCWSTR = w!("ModoVentana");
-const AL_ABRIR: PCWSTR = w!("AlAbrir");
-const IDIOMA: PCWSTR = w!("Idioma");
-const COLOR: PCWSTR = w!("ColorFondo");
-const TRANSPARENCIA: PCWSTR = w!("Transparencia");
 const PRESENTADO: PCWSTR = w!("Presentado");
 const LUGAR: PCWSTR = w!("Ventana");
 const HKCU: isize = 0x8000_0001_u32 as i32 as isize;
 const REG_BINARY: u32 = 3;
 const REG_DWORD: u32 = 4;
 
+// Valores de la versión anterior: solo se borran con `--reset`.
+const EFECTO: PCWSTR = w!("EfectoApertura");
+const AL_ABRIR: PCWSTR = w!("AlAbrir");
+const IDIOMA: PCWSTR = w!("Idioma");
+const COLOR: PCWSTR = w!("ColorFondo");
+const TRANSPARENCIA: PCWSTR = w!("Transparencia");
+
+const PLANTILLA: &str = include_str!("../../../config.example.toml");
+
 /// Fondo del visor. El de fábrica es opaco porque es lo más rápido: no espera a la GPU.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Aspecto {
     pub color: [u8; 3],
     /// De 0, opaco, a 90 por ciento.
@@ -35,11 +48,17 @@ impl Default for Aspecto {
 }
 
 /// Cómo aparece una foto nueva.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum AlAbrir {
     Ultima,
     Completa,
     Ventana,
+}
+
+impl Default for AlAbrir {
+    fn default() -> Self {
+        Self::Ultima
+    }
 }
 
 /// Dónde quedó la ventana la última vez.
@@ -52,50 +71,181 @@ pub struct Lugar {
     pub interior: (usize, usize),
 }
 
-/// Encendido solo si alguien lo pidió.
-pub fn efecto() -> bool {
-    leer::<u32>(EFECTO) == Some(1)
+/// Lo que se lee de `config.toml` al arrancar.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Config {
+    pub idioma: Idioma,
+    pub efecto: bool,
+    pub al_abrir: AlAbrir,
+    pub aspecto: Aspecto,
 }
 
-pub fn guardar_efecto(si: bool) -> bool {
-    guardar(EFECTO, REG_DWORD, &(si as u32))
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            idioma: Idioma::Automatico,
+            efecto: false,
+            al_abrir: AlAbrir::Ultima,
+            aspecto: Aspecto::default(),
+        }
+    }
+}
+
+static CONFIG: OnceLock<Config> = OnceLock::new();
+static ARCHIVO: OnceLock<Option<PathBuf>> = OnceLock::new();
+static ERROR_CONFIG: OnceLock<String> = OnceLock::new();
+
+/// Carga la configuración una sola vez. `ruta` viene de `--config` y `sin_config` de
+/// `--no-config`; ninguno de los dos se guarda en disco.
+pub fn iniciar(ruta: Option<&Path>, sin_config: bool) {
+    let (config, archivo) = cargar(ruta, sin_config);
+    let _ = ARCHIVO.set(archivo);
+    let _ = CONFIG.set(config);
+}
+
+/// Ruta del archivo que se está usando, lista para abrirla desde el menú. Si se indicó con
+/// `--config` y todavía no existe, se crea con la plantilla; con `--no-config` no hay archivo.
+pub fn archivo_para_editar() -> Option<PathBuf> {
+    let ruta = ARCHIVO.get()?.as_ref()?.clone();
+    if !ruta.exists() {
+        if let Some(padre) = ruta.parent() {
+            fs::create_dir_all(padre).ok()?;
+        }
+        fs::write(&ruta, PLANTILLA).ok()?;
+    }
+    Some(ruta)
+}
+
+/// Texto del error de configuración, si lo hubo. El detalle completo no se enseña en pantalla.
+pub fn error_config() -> Option<&'static str> {
+    ERROR_CONFIG.get().map(String::as_str)
+}
+
+fn config() -> Config {
+    *CONFIG.get_or_init(|| cargar(None, false).0)
+}
+
+fn ruta_por_defecto() -> Option<PathBuf> {
+    let appdata = std::env::var_os("APPDATA")?;
+    Some(PathBuf::from(appdata).join("Zas").join("config.toml"))
+}
+
+fn cargar(ruta: Option<&Path>, sin_config: bool) -> (Config, Option<PathBuf>) {
+    if sin_config {
+        return (Config::default(), None);
+    }
+    let (ruta, explicita) = match ruta {
+        Some(r) => (r.to_path_buf(), true),
+        None => match ruta_por_defecto() {
+            Some(r) => (r, false),
+            None => return (Config::default(), None),
+        },
+    };
+    let archivo = Some(ruta.clone());
+    match fs::read_to_string(&ruta) {
+        Ok(texto) => match parsear(&texto) {
+            Ok(c) => (c, archivo),
+            Err(e) => {
+                let _ = ERROR_CONFIG.set(format!("{}: {e}", ruta.display()));
+                (Config::default(), archivo)
+            }
+        },
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if !explicita {
+                crear_por_defecto(&ruta);
+            }
+            (Config::default(), archivo)
+        }
+        Err(e) => {
+            let _ = ERROR_CONFIG.set(format!("{}: {e}", ruta.display()));
+            (Config::default(), archivo)
+        }
+    }
+}
+
+fn crear_por_defecto(ruta: &Path) {
+    if let Some(padre) = ruta.parent()
+        && fs::create_dir_all(padre).is_err()
+    {
+        return;
+    }
+    let _ = fs::write(ruta, PLANTILLA);
+}
+
+fn parsear(texto: &str) -> Result<Config, String> {
+    let tabla: toml::Table = toml::from_str(texto).map_err(|e| e.to_string())?;
+    let mut c = Config::default();
+    if let Some(v) = tabla.get("language").and_then(|v| v.as_str())
+        && let Some(i) = idioma_de(v)
+    {
+        c.idioma = i;
+    }
+    if let Some(v) = tabla.get("open_mode").and_then(|v| v.as_str())
+        && let Some(m) = al_abrir_de(v)
+    {
+        c.al_abrir = m;
+    }
+    if let Some(v) = tabla.get("opening_effect").and_then(|v| v.as_bool()) {
+        c.efecto = v;
+    }
+    if let Some(bg) = tabla.get("background").and_then(|v| v.as_table()) {
+        if let Some(color) = bg.get("color").and_then(|v| v.as_str())
+            && let Some(rgb) = color_de(color)
+        {
+            c.aspecto.color = rgb;
+        }
+        if let Some(op) = bg.get("opacity").and_then(|v| v.as_integer()) {
+            c.aspecto.transparencia = op.clamp(0, 90) as u8;
+        }
+    }
+    Ok(c)
+}
+
+fn idioma_de(texto: &str) -> Option<Idioma> {
+    match texto.trim().to_ascii_lowercase().as_str() {
+        "auto" | "automatico" | "automático" | "automatic" => Some(Idioma::Automatico),
+        "es" | "espanol" | "español" => Some(Idioma::Espanol),
+        "en" | "english" | "ingles" | "inglés" => Some(Idioma::Ingles),
+        "zh-cn" | "zh_cn" | "zh" => Some(Idioma::ChinoSimplificado),
+        _ => None,
+    }
+}
+
+fn al_abrir_de(texto: &str) -> Option<AlAbrir> {
+    match texto.trim().to_ascii_lowercase().as_str() {
+        "last" | "ultima" | "última" => Some(AlAbrir::Ultima),
+        "fullscreen" | "completa" => Some(AlAbrir::Completa),
+        "window" | "ventana" => Some(AlAbrir::Ventana),
+        _ => None,
+    }
+}
+
+fn color_de(texto: &str) -> Option<[u8; 3]> {
+    let s = texto.trim();
+    let s = s.strip_prefix('#').unwrap_or(s);
+    if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&s[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&s[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&s[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+pub fn efecto() -> bool {
+    config().efecto
 }
 
 pub fn aspecto() -> Aspecto {
-    let de_fabrica = Aspecto::default();
-    Aspecto {
-        color: leer::<u32>(COLOR).map_or(de_fabrica.color, |c| {
-            let [_, r, g, b] = c.to_be_bytes();
-            [r, g, b]
-        }),
-        transparencia: leer::<u32>(TRANSPARENCIA).unwrap_or(0).min(90) as u8,
-    }
+    config().aspecto
 }
 
-pub fn guardar_aspecto(a: &Aspecto) -> bool {
-    let [r, g, b] = a.color;
-    guardar(COLOR, REG_DWORD, &u32::from_be_bytes([0, r, g, b]))
-        && guardar(TRANSPARENCIA, REG_DWORD, &(a.transparencia as u32))
-}
-
-pub fn al_abrir() -> AlAbrir {
-    match leer::<u32>(AL_ABRIR) {
-        Some(1) => AlAbrir::Completa,
-        Some(2) => AlAbrir::Ventana,
-        _ => AlAbrir::Ultima,
-    }
-}
-
-pub fn guardar_al_abrir(m: AlAbrir) -> bool {
-    guardar(AL_ABRIR, REG_DWORD, &(m as u32))
+fn al_abrir() -> AlAbrir {
+    config().al_abrir
 }
 
 pub fn idioma() -> Idioma {
-    Idioma::desde_valor(leer::<u32>(IDIOMA).unwrap_or(Idioma::Automatico as u32))
-}
-
-pub fn guardar_idioma(i: Idioma) -> bool {
-    guardar(IDIOMA, REG_DWORD, &(i as u32))
+    config().idioma
 }
 
 /// ¿Toca abrir la foto en una ventana y no a pantalla completa?
@@ -130,6 +280,37 @@ pub fn guardar_lugar(l: &Lugar) {
     let (ancho, alto) = (l.interior.0 as i32, l.interior.1 as i32);
     let datos = [m.left, m.top, m.right, m.bottom, l.maximizada as i32, ancho, alto];
     guardar(LUGAR, REG_BINARY, &datos);
+}
+
+/// Vuelve a la configuración de fábrica y borra el estado guardado en el registro.
+pub fn restablecer() -> bool {
+    let mut ok = true;
+    match ruta_por_defecto() {
+        Some(ruta) => {
+            if let Some(padre) = ruta.parent()
+                && fs::create_dir_all(padre).is_err()
+            {
+                ok = false;
+            }
+            if fs::write(&ruta, PLANTILLA).is_err() {
+                ok = false;
+            }
+        }
+        None => ok = false,
+    }
+    for nombre in [PRESENTADO, LUGAR, MODO, EFECTO, AL_ABRIR, IDIOMA, COLOR, TRANSPARENCIA] {
+        borrar_valor(nombre);
+    }
+    ok
+}
+
+fn borrar_valor(nombre: PCWSTR) {
+    type F = unsafe extern "system" fn(isize, PCWSTR, PCWSTR) -> i32;
+    let Ok(f) = funcion(w!("advapi32.dll"), s!("RegDeleteKeyValueW")) else { return };
+    unsafe {
+        let f: F = std::mem::transmute(f);
+        let _ = f(HKCU, CLAVE, nombre);
+    }
 }
 
 /// Los tipos que se guardan tal cual en el registro: cualquier combinación de bytes les sirve.
@@ -171,5 +352,51 @@ fn guardar<T: Plano>(nombre: PCWSTR, tipo: u32, valor: &T) -> bool {
     unsafe {
         let f: F = std::mem::transmute(f);
         f(HKCU, CLAVE, nombre, tipo, datos, size_of::<T>() as u32) == 0
+    }
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    #[test]
+    fn lee_la_configuracion() {
+        let c = parsear(
+            r##"
+            language = "zh-CN"
+            open_mode = "window"
+            opening_effect = true
+            [background]
+            color = "#112233"
+            opacity = 40
+            "##,
+        )
+        .unwrap();
+        assert_eq!(c.idioma, Idioma::ChinoSimplificado);
+        assert_eq!(c.al_abrir, AlAbrir::Ventana);
+        assert!(c.efecto);
+        assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
+        assert_eq!(c.aspecto.transparencia, 40);
+    }
+
+    #[test]
+    fn los_valores_invalidos_usan_el_valor_por_defecto() {
+        let c = parsear("language = \"xx\"\nopen_mode = \"nope\"").unwrap();
+        assert_eq!(c, Config::default());
+        let c = parsear("[background]\ncolor = \"#xyz\"\nopacity = 99").unwrap();
+        assert_eq!(c.aspecto.color, Config::default().aspecto.color);
+        assert_eq!(c.aspecto.transparencia, 90);
+        let c = parsear("[background]\nopacity = -10").unwrap();
+        assert_eq!(c.aspecto.transparencia, 0);
+    }
+
+    #[test]
+    fn la_plantilla_por_defecto_es_valida() {
+        assert_eq!(parsear(PLANTILLA).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn un_error_de_sintaxis_no_rompe_el_arranque() {
+        assert!(parsear("language = ").is_err());
     }
 }

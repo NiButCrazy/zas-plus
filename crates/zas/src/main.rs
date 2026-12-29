@@ -1,7 +1,11 @@
 #![windows_subsystem = "windows"]
 //! Zas: abre una foto lo antes posible y deja recorrer su carpeta.
 //!
-//! `zas [foto] [--efecto ms] [--pintor gdi|traslucido|efecto] [--tiempos archivo.txt]`
+//! `zas [foto] [--reset] [--config archivo.toml] [--no-config] [--efecto ms] [--pintor gdi|traslucido|efecto] [--tiempos archivo.txt]`
+//!
+//! La configuración del usuario se lee de `%APPDATA%\Zas\config.toml`; `--config` usa otro
+//! archivo y `--no-config` arranca con los valores de fábrica. `--reset` restaura la
+//! configuración de fábrica, borra el estado guardado en el registro y termina.
 //!
 //! El primer cuadro se pinta con GDI, que no espera a la tarjeta gráfica. La GPU se prepara
 //! después y toma el control para el zoom. El efecto y el fondo traslúcido necesitan al compositor:

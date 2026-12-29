@@ -244,9 +244,6 @@ impl App {
 
     pub fn cambiar_aspecto(&mut self, nuevo: Aspecto) {
         let antes = std::mem::replace(&mut self.opciones.aspecto, nuevo);
-        if !preferencias::guardar_aspecto(&nuevo) {
-            self.rotular(textos().sin_guardar.into());
-        }
         if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
             // La actual sigue pintando hasta que llegue la que sale por el compositor.
             self.pedir_otra_gpu();
@@ -778,24 +775,11 @@ impl App {
     }
 
     /// Rehace lo que está escrito en pantalla.
-    pub fn cambiar_idioma(&mut self, guardado: bool) {
+    pub fn cambiar_idioma(&mut self) {
         if let (Some((_, e)), Some(g)) = (&self.error, &self.galeria) {
             self.error = Some((no_se_pudo_abrir(g.actual(), e), e.clone()));
         }
         self.rotulo = None;
-        if !guardado {
-            self.rotular(textos().sin_guardar.into());
-        }
-        self.pintar();
-    }
-
-    pub fn alternar_efecto(&mut self) {
-        let si = !preferencias::efecto();
-        self.rotular(match (preferencias::guardar_efecto(si), si) {
-            (true, true) => textos().efecto_si.into(),
-            (true, false) => textos().efecto_no.into(),
-            (false, _) => textos().sin_guardar.into(),
-        });
         self.pintar();
     }
 
@@ -837,7 +821,9 @@ impl App {
         }
         self.cargador.adelantar_vecinas();
         dinamico::aceptar_arrastre(self.hwnd);
-        if self.galeria.is_some() && preferencias::estrenar() {
+        if preferencias::error_config().is_some() {
+            self.rotular_por(textos().config_invalida.into(), DURACION_AVISO);
+        } else if self.galeria.is_some() && preferencias::estrenar() {
             self.rotular_por(textos().aviso_menu.into(), DURACION_AVISO);
         }
     }
