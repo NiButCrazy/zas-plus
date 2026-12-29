@@ -31,6 +31,8 @@ const ESPERA_GPU_TRASLUCIDA: Duration = Duration::from_secs(3);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
 const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
+/// 缩放过渡动画时长。
+const ZOOM_DURATION: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct Opciones {
@@ -92,6 +94,14 @@ enum Completa {
     Fallida,
 }
 
+/// 缩放过渡动画的起止视图和时间信息。
+struct ZoomAnimation {
+    from: Vista,
+    to: Vista,
+    started: Instant,
+    duration: Duration,
+}
+
 pub struct App {
     hwnd: HWND,
     buzon: Buzon,
@@ -118,6 +128,8 @@ pub struct App {
     /// Cuántas veces se pidió una versión a escala real.
     pedidos: u64,
     vista: Vista,
+    /// 当前缩放过渡动画；结束后保留最终视图。
+    zoom_animation: Option<ZoomAnimation>,
     tamano: (usize, usize),
     gpu: Option<Gpu>,
     gpu_pedida: bool,
@@ -170,6 +182,7 @@ impl App {
             esperando: None,
             pedidos: 0,
             vista: Vista::nueva(tamano, (1, 1)),
+            zoom_animation: None,
             tamano,
             gpu: None,
             gpu_pedida,
@@ -220,6 +233,7 @@ impl App {
     }
 
     fn abrir_ruta(&mut self, ruta: PathBuf) {
+        self.zoom_animation = None;
         self.bienvenida = None;
         self.movimiento_pendiente = 0;
         self.carpeta_leida = false;
@@ -344,6 +358,7 @@ impl App {
                 }
                 let ruta = ruta.to_path_buf();
                 if !misma {
+                    self.zoom_animation = None;
                     self.vista = Vista::nueva(self.tamano, foto.original);
                     ventana::titular(self.hwnd, &ruta);
                 }
@@ -363,6 +378,7 @@ impl App {
             Err(e) => {
                 self.error = Some((no_se_pudo_abrir(ruta, &e), e));
                 self.mostrada = None;
+                self.zoom_animation = None;
                 ventana::titular(self.hwnd, ruta);
             }
         }
@@ -545,6 +561,7 @@ impl App {
         let (n, total) = g.posicion();
         self.rotular(format!("{}  ·  {n} / {total}", nombre(g.actual())));
         if movio {
+            self.zoom_animation = None;
             self.giro = 0;
             self.pedir();
         }
@@ -573,6 +590,7 @@ impl App {
             m.completa = cuadro
                 .and_then(|(c, gpu)| subir_girado(gpu, c, m.giro))
                 .map_or(Completa::No, Completa::Lista);
+            self.zoom_animation = None;
             self.vista = Vista::nueva(self.tamano, m.foto.original);
         }
         self.pedir();
@@ -580,7 +598,16 @@ impl App {
     }
 
     pub fn zoom(&mut self, pasos: f64, punto: Option<(f64, f64)>) {
-        self.escalar(self.vista.escala() * PASO_ZOOM.powf(pasos), punto);
+        if self.mostrada.is_none() {
+            return;
+        }
+        let center = (self.tamano.0 as f64 / 2.0, self.tamano.1 as f64 / 2.0);
+        let anchor = punto.unwrap_or(center);
+        let base = self.zoom_animation.as_ref().map_or(self.vista, |a| a.to);
+        let scale = base.escala() * PASO_ZOOM.powf(pasos);
+        let mut target = base;
+        target.escalar_en(anchor, scale);
+        self.start_zoom_animation(target);
     }
 
     pub fn escala_real(&mut self, punto: Option<(f64, f64)>) {
@@ -600,10 +627,55 @@ impl App {
             return;
         }
         let centro = (self.tamano.0 as f64 / 2.0, self.tamano.1 as f64 / 2.0);
-        self.vista.escalar_en(punto.unwrap_or(centro), escala);
-        self.completar();
-        self.rotular(porcentaje(self.vista.escala()));
+        let anchor = punto.unwrap_or(centro);
+        let mut target = self.vista;
+        target.escalar_en(anchor, escala);
+        self.start_zoom_animation(target);
+    }
+
+    /// 开始缩放过渡；没有 GPU 或窗口不可见时直接跳到目标视图。
+    fn start_zoom_animation(&mut self, target: Vista) {
+        if !preferencias::zoom_animation()
+            || !self.visible
+            || self.gpu.is_none()
+            || ventana::tamano(self.hwnd).0 == 0
+        {
+            self.zoom_animation = None;
+            self.vista = target;
+            self.completar();
+            self.rotular(porcentaje(self.vista.escala()));
+            self.pintar();
+            return;
+        }
+        if self.vista == target {
+            self.zoom_animation = None;
+            self.rotular(porcentaje(self.vista.escala()));
+            self.pintar();
+            return;
+        }
+        self.zoom_animation = Some(ZoomAnimation {
+            from: self.vista,
+            to: target,
+            started: Instant::now(),
+            duration: ZOOM_DURATION,
+        });
+        self.rotular(porcentaje(target.escala()));
         self.pintar();
+    }
+
+    /// 按当前时间推进缩放过渡动画，并在动画结束后停在目标视图。
+    fn advance_zoom_animation(&mut self) {
+        let Some(animation) = self.zoom_animation.take() else { return };
+        let elapsed = animation.started.elapsed();
+        if elapsed >= animation.duration {
+            self.vista = animation.to;
+        } else {
+            let t = elapsed.as_secs_f64() / animation.duration.as_secs_f64();
+            let eased = 1.0 - (1.0 - t).powi(3);
+            self.vista = animation.from.interpolate(&animation.to, eased);
+            self.zoom_animation = Some(animation);
+        }
+        self.completar();
     }
 
     pub fn cae_en_la_foto(&self, punto: (f64, f64)) -> bool {
@@ -616,6 +688,7 @@ impl App {
     }
 
     pub fn arrastrar(&mut self, dx: i32, dy: i32) {
+        self.zoom_animation = None;
         self.vista.arrastrar(dx as f64, dy as f64);
         match &self.gpu {
             Some(g) => g.repintar(),
@@ -640,6 +713,7 @@ impl App {
         }
         self.avanzar(); // por si una animación quedó en pausa
         if nuevo != self.tamano {
+            self.zoom_animation = None;
             self.tamano = nuevo;
             self.vista.cambiar_ventana(nuevo);
             self.por_vaciar = true;
@@ -937,6 +1011,12 @@ impl App {
         if self.gpu.is_some() {
             self.animar();
         }
+        let zoom_running = if self.gpu.is_some() {
+            self.advance_zoom_animation();
+            self.zoom_animation.is_some()
+        } else {
+            false
+        };
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
         let Some(gpu) = &mut self.gpu else {
@@ -1012,7 +1092,7 @@ impl App {
             densidad: ventana::densidad(self.hwnd),
             alpha_background,
         };
-        let sigue = cargando.is_some() || animada.is_some();
+        let sigue = cargando.is_some() || animada.is_some() || zoom_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,
             Err(e) => {
@@ -1037,6 +1117,7 @@ impl App {
 
     /// El controlador se reinició o cambió la tarjeta: se empieza de nuevo.
     fn perder_gpu(&mut self) {
+        self.zoom_animation = None;
         self.gpu = None;
         self.fallos_gpu += 1;
         self.soltar_texturas();

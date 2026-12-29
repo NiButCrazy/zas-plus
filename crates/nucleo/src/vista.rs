@@ -71,6 +71,43 @@ impl Vista {
         self.acomodar();
     }
 
+    /// 按比例和固定缩放中心插值，用于缩放过渡动画。
+    pub fn interpolate(&self, target: &Vista, t: f64) -> Self {
+        let t = t.clamp(0.0, 1.0);
+        if t <= 0.0 {
+            return *self;
+        }
+        if t >= 1.0 {
+            return *target;
+        }
+        let scale_ratio = target.escala / self.escala;
+        if (scale_ratio - 1.0).abs() < 1e-12 {
+            let mut view = *self;
+            view.origen.0 = self.origen.0 + (target.origen.0 - self.origen.0) * t;
+            view.origen.1 = self.origen.1 + (target.origen.1 - self.origen.1) * t;
+            view.ajustada = false;
+            view.acomodar();
+            return view;
+        }
+        // 由起止视图反推出缩放中心，使中间帧保持该屏幕点下的图片位置不动。
+        let factor = scale_ratio.powf(t);
+        let anchor_x = (target.origen.0 - scale_ratio * self.origen.0) / (1.0 - scale_ratio);
+        let anchor_y = (target.origen.1 - scale_ratio * self.origen.1) / (1.0 - scale_ratio);
+        let scale = self.escala * factor;
+        let mut view = Self {
+            ventana: self.ventana,
+            foto: self.foto,
+            escala: scale,
+            origen: (
+                anchor_x - (anchor_x - self.origen.0) * factor,
+                anchor_y - (anchor_y - self.origen.1) * factor,
+            ),
+            ajustada: false,
+        };
+        view.acomodar();
+        view
+    }
+
     pub fn cambiar_ventana(&mut self, ventana: (usize, usize)) {
         let antes = self.ventana;
         self.ventana = (ventana.0.max(1) as f64, ventana.1.max(1) as f64);
@@ -145,5 +182,24 @@ mod pruebas {
         assert_eq!(v.escala(), ESCALA_MAXIMA);
         v.cambiar_ventana((0, 0));
         assert!(v.escala().is_finite());
+    }
+
+    #[test]
+    fn interpolate_keeps_zoom_anchor() {
+        let start = Vista::nueva((1920, 1080), (6000, 4000));
+        let anchor = (700.0, 300.0);
+        let mut target = start;
+        target.escalar_en(anchor, 0.8);
+        let middle = start.interpolate(&target, 0.5);
+        let photo_point = |v: &Vista| {
+            let r = v.rectangulo();
+            ((anchor.0 - r.0) / v.escala(), (anchor.1 - r.1) / v.escala())
+        };
+        let before = photo_point(&start);
+        let during = photo_point(&middle);
+        assert!(cerca(before.0, during.0) && cerca(before.1, during.1));
+        assert_eq!(start.interpolate(&target, 0.0), start);
+        assert_eq!(start.interpolate(&target, 1.0), target);
+        assert!(middle.escala() > start.escala() && middle.escala() < target.escala());
     }
 }

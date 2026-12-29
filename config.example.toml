@@ -12,6 +12,9 @@ open_mode = "last"
 # 是否开屏动画
 opening_effect = false
 
+# 是否启用缩放过渡动画
+zoom_animation = true
+
 [background]
 # 背景颜色，格式为 #RRGGBB
 color = "#16181D"
