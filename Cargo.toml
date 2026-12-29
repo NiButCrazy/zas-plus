@@ -1,0 +1,54 @@
+[workspace]
+resolver = "2"
+members = ["crates/nucleo", "crates/zas", "crates/medidor", "crates/mac"]
+exclude = ["fuzz"]
+
+[workspace.package]
+version = "1.4.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+
+# De lo que hace falta para los SVG, solo dibujar necesita ir a toda velocidad. Lo demás, que ocupe poco.
+[profile.release.package.base64]
+opt-level = "s"
+[profile.release.package.filtra_types]
+opt-level = "s"
+[profile.release.package.fontdb]
+opt-level = "s"
+[profile.release.package.gif]
+opt-level = "s"
+[profile.release.package.harfrust]
+opt-level = "s"
+[profile.release.package.imagesize]
+opt-level = "s"
+[profile.release.package.kurbo]
+opt-level = "s"
+[profile.release.package.read-fonts]
+opt-level = "s"
+[profile.release.package.roxmltree]
+opt-level = "s"
+[profile.release.package.simplecss]
+opt-level = "s"
+[profile.release.package.skrifa]
+opt-level = "s"
+[profile.release.package.svgtypes]
+opt-level = "s"
+[profile.release.package.unicode-bidi]
+opt-level = "s"
+[profile.release.package.unicode-script]
+opt-level = "s"
+[profile.release.package.usvg]
+opt-level = "s"
+[profile.release.package.xmlwriter]
+opt-level = "s"
+[profile.release.package.zune-core]
+opt-level = "s"
+[profile.release.package.zune-jpeg]
+opt-level = "s"

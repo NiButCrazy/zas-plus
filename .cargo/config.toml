@@ -1,0 +1,6 @@
+# Los decodificadores en C revisan la pila: si un archivo malicioso la pisa, Zas se cierra en vez de
+# seguir. En Mac el compilador ya lo hace por su cuenta.
+[env]
+CFLAGS_x86_64_pc_windows_gnu = "-fstack-protector-strong"
+# En MSVC, turbojpeg-sys debe compilar con el CRT dinámico, igual que Rust y libwebp-sys.
+CMAKE_TOOLCHAIN_FILE_x86_64_pc_windows_msvc = { value = "tools/msvc-crt-dll.cmake", relative = true }
