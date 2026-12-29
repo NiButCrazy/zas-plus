@@ -2,6 +2,7 @@
 
 use crate::apertura::Vuelo;
 use crate::compositor::Compuesta;
+use crate::ui::{Border, Color as UiColor, TextAlign, UiCommand, UiFrame};
 use crate::{dinamico, idioma, ventana};
 use std::cell::OnceCell;
 use std::time::Duration;
@@ -101,6 +102,8 @@ pub struct Gpu {
     capa_logo: Option<ID2D1Layer>,
     /// 固定在视口坐标的棋盘格画刷；仅在棋盘格模式下创建。
     cuadricula: Option<ID2D1BitmapBrush1>,
+    /// 通用叠加 UI 的文字布局缓存，内容和尺寸不变时复用。
+    ui_texts: Vec<CachedText>,
     tamano: (f32, f32),
     provisional: bool,
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
@@ -145,6 +148,34 @@ pub struct Escena<'a> {
     pub densidad: f32,
     /// 当前透明背景模式，用于决定是否在图片矩形内绘制固定棋盘格。
     pub alpha_background: AlphaBackground,
+    /// 通用视口叠加 UI；没有 GPU 或欢迎页时为空。
+    pub ui: Option<UiFrame<'a>>,
+}
+
+/// 通用 UI 文字布局缓存项。
+struct CachedText {
+    text: String,
+    size_bits: u32,
+    width_bits: u32,
+    align: TextAlign,
+    layout: IDWriteTextLayout,
+}
+
+fn d2d_color(c: UiColor, opacity: f32) -> D2D1_COLOR_F {
+    D2D1_COLOR_F {
+        r: c.r.clamp(0.0, 1.0),
+        g: c.g.clamp(0.0, 1.0),
+        b: c.b.clamp(0.0, 1.0),
+        a: (c.a * opacity).clamp(0.0, 1.0),
+    }
+}
+
+fn ui_text_alignment(align: TextAlign) -> DWRITE_TEXT_ALIGNMENT {
+    match align {
+        TextAlign::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+        TextAlign::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+        TextAlign::Right => DWRITE_TEXT_ALIGNMENT_TRAILING,
+    }
 }
 
 fn color([r, g, b]: [u8; 3], a: f32) -> D2D1_COLOR_F {
@@ -208,6 +239,7 @@ impl Gpu {
             logo: None,
             capa_logo: None,
             cuadricula: None,
+            ui_texts: Vec::new(),
             tamano: (0.0, 0.0),
             provisional: d.provisional,
         };
@@ -231,6 +263,7 @@ impl Gpu {
         self.logo = None;
         self.capa_logo = None;
         self.cuadricula = None;
+        self.ui_texts.clear();
         self.provisional = d.provisional;
         self.enlazar(tamano)
     }
@@ -396,6 +429,9 @@ impl Gpu {
                 self.pincel.SetColor(&color(BLANCO, 0.82 * alfa));
                 self.contexto.DrawTextLayout(punto, &t, &self.pincel, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
+            if let Some(ui) = &e.ui {
+                self.draw_ui(ui)?;
+            }
             let mut base = alto - 28.0 * k;
             if let Some(texto) = e.rotulo {
                 let t = self.componer_texto(texto, 14.0 * k, (ancho - 80.0 * k).max(1.0))?;
@@ -475,6 +511,17 @@ impl Gpu {
 
     /// Texto centrado, sin partir los renglones: el que no entra se recorta con «…».
     unsafe fn componer_texto(&self, s: &str, cuerpo: f32, ancho: f32) -> Result<IDWriteTextLayout> {
+        unsafe { self.compose_text_layout(s, cuerpo, ancho, DWRITE_TEXT_ALIGNMENT_CENTER) }
+    }
+
+    /// 创建单行文本布局，可指定对齐方式。
+    unsafe fn compose_text_layout(
+        &self,
+        s: &str,
+        body: f32,
+        width: f32,
+        alignment: DWRITE_TEXT_ALIGNMENT,
+    ) -> Result<IDWriteTextLayout> {
         if self.texto.get().is_none() {
             _ = self.texto.set(dinamico::fabrica_de_texto()?);
         }
@@ -489,10 +536,10 @@ impl Gpu {
                 DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
-                cuerpo,
+                body,
                 PCWSTR(locale.as_ptr()),
             )?;
-            formato.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
+            formato.SetTextAlignment(alignment)?;
             formato.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
             if let Ok(puntos) = texto.CreateEllipsisTrimmingSign(&formato) {
                 let recorte = DWRITE_TRIMMING {
@@ -502,8 +549,119 @@ impl Gpu {
                 _ = formato.SetTrimming(&recorte, &puntos);
             }
             let utf16: Vec<u16> = s.encode_utf16().collect();
-            texto.CreateTextLayout(&utf16, &formato, ancho, cuerpo * 6.0)
+            texto.CreateTextLayout(&utf16, &formato, width, body * 6.0)
         }
+    }
+
+    /// 获取或创建通用 UI 的单行文本布局，避免动画期间每帧重建。
+    unsafe fn ui_text_layout(
+        &mut self,
+        text: &str,
+        size: f32,
+        width: f32,
+        align: TextAlign,
+    ) -> Result<IDWriteTextLayout> {
+        let size_bits = size.to_bits();
+        let width_bits = width.to_bits();
+        if let Some(cached) = self.ui_texts.iter().find(|cached| {
+            cached.text == text
+                && cached.size_bits == size_bits
+                && cached.width_bits == width_bits
+                && cached.align == align
+        }) {
+            return Ok(cached.layout.clone());
+        }
+        let layout = unsafe {
+            self.compose_text_layout(text, size, width, ui_text_alignment(align))?
+        };
+        if self.ui_texts.len() >= 64 {
+            self.ui_texts.clear();
+        }
+        self.ui_texts.push(CachedText {
+            text: text.to_string(),
+            size_bits,
+            width_bits,
+            align,
+            layout,
+        });
+        Ok(self.ui_texts.last().unwrap().layout.clone())
+    }
+
+    /// 执行一帧通用叠加 UI 绘制命令。
+    unsafe fn draw_ui(&mut self, ui: &UiFrame) -> Result<()> {
+        let opacity = ui.opacity.clamp(0.0, 1.0);
+        if opacity <= 0.001 || ui.is_empty() {
+            return Ok(());
+        }
+        for command in ui.commands {
+            match command {
+                UiCommand::RoundedRect { rect: command_rect, radius, fill, border } => {
+                    let moved = command_rect.translated(ui.offset);
+                    if moved.width <= 0.0 || moved.height <= 0.0 {
+                        continue;
+                    }
+                    let max_radius = (moved.width.min(moved.height) * 0.5).max(0.0);
+                    let radius = radius.clamp(0.0, max_radius);
+                    let rounded = D2D1_ROUNDED_RECT {
+                        rect: rect(moved.x, moved.y, moved.width, moved.height),
+                        radiusX: radius,
+                        radiusY: radius,
+                    };
+                    if let Some(fill) = fill {
+                        if fill.a * opacity > 0.0 {
+                            unsafe {
+                                self.pincel.SetColor(&d2d_color(*fill, opacity));
+                                self.contexto.FillRoundedRectangle(&rounded, &self.pincel);
+                            }
+                        }
+                    }
+                    if let Some(Border { color: border_color, width }) = border {
+                        if *width > 0.0 && border_color.a * opacity > 0.0 {
+                            unsafe {
+                                self.pincel.SetColor(&d2d_color(*border_color, opacity));
+                                self.contexto.DrawRoundedRectangle(
+                                    &rounded,
+                                    &self.pincel,
+                                    *width,
+                                    None,
+                                );
+                            }
+                        }
+                    }
+                }
+                UiCommand::Text { rect: command_rect, text, size, color, align } => {
+                    let moved = command_rect.translated(ui.offset);
+                    if moved.width <= 0.0
+                        || moved.height <= 0.0
+                        || text.is_empty()
+                        || *size <= 0.0
+                    {
+                        continue;
+                    }
+                    let alpha = color.a * opacity;
+                    if alpha <= 0.0 {
+                        continue;
+                    }
+                    let layout = unsafe {
+                        self.ui_text_layout(text, *size, moved.width, *align)?
+                    };
+                    let clip = rect(moved.x, moved.y, moved.width, moved.height);
+                    unsafe {
+                        self.pincel.SetColor(&d2d_color(*color, opacity));
+                        self.contexto
+                            .PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                        self.contexto.DrawTextLayout(
+                            Vector2 { x: moved.x, y: moved.y },
+                            &layout,
+                            &self.pincel,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        );
+                        self.contexto.PopAxisAlignedClip();
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Mismas piezas que `arte/zas-animado.svg`.

@@ -1163,6 +1163,7 @@ impl App {
             cargando,
             densidad: ventana::densidad(self.hwnd),
             alpha_background,
+            ui: None,
         };
         let sigue = cargando.is_some() || animada.is_some() || zoom_running;
         let presentada = match gpu.dibujar(&escena) {
