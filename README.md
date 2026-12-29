@@ -74,6 +74,7 @@
 - `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放；设为 `0` 表示关闭自动缩放。
 - `titleless`（默认 `false`）：是否默认去掉窗口标题栏；只移除标题栏，保留系统边框、窗口阴影和原生拖动边缘缩放能力。快捷键 `toggle_titleless` 可在当前会话临时切换，不写回配置文件。
 - `repeat_animation`（默认 `"auto"`）：动画重复播放策略；`"auto"` 按图片自身行为，`"always"` 总是重复，`"once"` 只播放一次。右键菜单的「重复播放动画」可临时切换当前会话状态，不写回配置文件。
+- `menu_theme`（默认 `"auto"`）：右键菜单主题；`"auto"` 跟随 Windows 深色/浅色模式，`"light"` 始终浅色，`"dark"` 始终深色。`auto` 模式下系统主题切换后无需重启，下次打开菜单即可生效；系统不支持时回退默认菜单样式。
 
 #### 快捷键配置
 
@@ -95,7 +96,7 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`repeat_animation`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`repeat_animation`、`menu_theme`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 

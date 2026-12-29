@@ -21,6 +21,9 @@ auto_zoom_threshold = 512
 # 是否默认去掉窗口标题栏：只移除标题栏，保留系统边框和原生缩放；快捷键切换只影响当前会话
 titleless = false
 
+# 右键菜单主题：auto（跟随系统深色/浅色模式）、light（始终浅色）、dark（始终深色）
+menu_theme = "auto"
+
 # 动画重复播放策略：auto（按图片自身行为）、always（总是重复）、once（只播放一次）
 # 右键菜单可临时切换当前会话的重复状态，不会写回此文件
 repeat_animation = "auto"

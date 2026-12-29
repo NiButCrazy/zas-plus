@@ -38,6 +38,8 @@ mod keymap;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod menu_theme;
+#[cfg(windows)]
 mod preferencias;
 #[cfg(windows)]
 mod sistema;

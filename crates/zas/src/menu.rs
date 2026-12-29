@@ -1,6 +1,7 @@
 //! Menú del clic derecho: lo poco que se puede elegir en Zas, sin ventana de opciones.
 
 use crate::idioma::{self, Idioma, textos};
+use crate::menu_theme;
 use crate::preferencias::Aspecto;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -48,6 +49,7 @@ const ALPHA_MODES: [AlphaMode; 5] = [
 
 /// Atiende mensajes hasta que se elige algo, así que debe llamarse con `App` libre.
 pub fn elegir(hwnd: HWND, donde: POINT, e: &Estado) -> Option<Accion> {
+    menu_theme::apply_for_menu();
     let mut acciones = Vec::new();
     unsafe {
         let menu = CreatePopupMenu().ok()?;

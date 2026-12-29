@@ -84,6 +84,18 @@ impl RepeatAnimation {
     }
 }
 
+/// 右键菜单主题策略，来自 config.toml 的 `menu_theme`。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum MenuTheme {
+    /// 跟随 Windows 当前深色/浅色模式。
+    #[default]
+    Auto,
+    /// 始终使用浅色菜单。
+    Light,
+    /// 始终使用深色菜单。
+    Dark,
+}
+
 /// Dónde quedó la ventana la última vez.
 #[derive(Clone, Copy)]
 pub struct Lugar {
@@ -107,6 +119,8 @@ pub struct Config {
     pub titleless: bool,
     /// 动画重复播放策略，默认 auto。
     pub repeat_animation: RepeatAnimation,
+    /// 右键菜单主题，默认跟随系统。
+    pub menu_theme: MenuTheme,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
 }
@@ -120,6 +134,7 @@ impl Default for Config {
             auto_zoom_threshold: 512,
             titleless: false,
             repeat_animation: RepeatAnimation::Auto,
+            menu_theme: MenuTheme::Auto,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
         }
@@ -252,6 +267,11 @@ fn parsear(texto: &str) -> Result<Config, String> {
     {
         c.repeat_animation = r;
     }
+    if let Some(v) = tabla.get("menu_theme").and_then(|v| v.as_str())
+        && let Some(t) = menu_theme_de(v)
+    {
+        c.menu_theme = t;
+    }
     if let Some(bg) = tabla.get("background").and_then(|v| v.as_table()) {
         if let Some(color) = bg.get("color").and_then(|v| v.as_str())
             && let Some(rgb) = color_de(color)
@@ -293,6 +313,15 @@ fn repeat_animation_de(texto: &str) -> Option<RepeatAnimation> {
     }
 }
 
+fn menu_theme_de(texto: &str) -> Option<MenuTheme> {
+    match texto.trim().to_ascii_lowercase().as_str() {
+        "auto" | "system" => Some(MenuTheme::Auto),
+        "light" => Some(MenuTheme::Light),
+        "dark" => Some(MenuTheme::Dark),
+        _ => None,
+    }
+}
+
 fn color_de(texto: &str) -> Option<[u8; 3]> {
     let s = texto.trim();
     let s = s.strip_prefix('#').unwrap_or(s);
@@ -327,6 +356,11 @@ pub fn titleless() -> bool {
 /// 动画重复播放策略。
 pub fn repeat_animation() -> RepeatAnimation {
     config().repeat_animation
+}
+
+/// 右键菜单主题策略。
+pub fn menu_theme() -> MenuTheme {
+    config().menu_theme
 }
 
 pub fn aspecto() -> Aspecto {
@@ -463,6 +497,7 @@ mod pruebas {
             auto_zoom_threshold = 768
             titleless = true
             repeat_animation = "once"
+            menu_theme = "dark"
             [background]
             color = "#112233"
             opacity = 40
@@ -476,6 +511,7 @@ mod pruebas {
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
+        assert_eq!(c.menu_theme, MenuTheme::Dark);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);
     }
@@ -511,6 +547,14 @@ mod pruebas {
             parsear("repeat_animation = \"nope\"").unwrap().repeat_animation,
             RepeatAnimation::Auto
         );
+    }
+
+    #[test]
+    fn parses_menu_theme() {
+        assert_eq!(parsear("menu_theme = \"light\"").unwrap().menu_theme, MenuTheme::Light);
+        assert_eq!(parsear("menu_theme = \"dark\"").unwrap().menu_theme, MenuTheme::Dark);
+        assert_eq!(parsear("menu_theme = \"auto\"").unwrap().menu_theme, MenuTheme::Auto);
+        assert_eq!(parsear("menu_theme = \"nope\"").unwrap().menu_theme, MenuTheme::Auto);
     }
 
     #[test]
