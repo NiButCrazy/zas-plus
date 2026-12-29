@@ -23,8 +23,8 @@ struct DropFiles {
 }
 
 /// 复制文本到剪贴板（UTF-16，带结尾 NUL）。
-pub fn copiar_texto(hwnd: HWND, texto: &OsStr) -> bool {
-    let mut units: Vec<u16> = texto.encode_wide().collect();
+pub fn copy_text(hwnd: HWND, text: &OsStr) -> bool {
+    let mut units: Vec<u16> = text.encode_wide().collect();
     units.push(0);
     let mut bytes = Vec::with_capacity(units.len() * 2);
     for unit in units {
@@ -34,8 +34,8 @@ pub fn copiar_texto(hwnd: HWND, texto: &OsStr) -> bool {
 }
 
 /// 把文件本身以 `CF_HDROP` 写入剪贴板，可在资源管理器中直接粘贴。
-pub fn copiar_archivo(hwnd: HWND, ruta: &Path) -> bool {
-    let wide: Vec<u16> = ruta.as_os_str().encode_wide().collect();
+pub fn copy_file(hwnd: HWND, path: &Path) -> bool {
+    let wide: Vec<u16> = path.as_os_str().encode_wide().collect();
     let header_size = size_of::<DropFiles>();
     // 路径列表以两个 UTF-16 NUL 结束：一个结束路径，另一个结束列表。
     let total = header_size + (wide.len() + 2) * 2;

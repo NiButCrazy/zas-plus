@@ -1,0 +1,116 @@
+//! 快捷键动作的执行：把解析后的 `keymap::Action` 转成具体操作。
+
+use crate::app::App;
+use crate::keymap::Action as KeyAction;
+use crate::ventana;
+use crate::{clipboard, dinamico};
+use std::path::{Path, PathBuf};
+use windows::Win32::Foundation::HWND;
+
+/// 执行一个快捷键动作；返回 `None` 表示当前上下文不处理该动作。
+pub(crate) fn execute_shortcut(
+    hwnd: HWND,
+    action: KeyAction,
+    repeated: bool,
+    point: Option<(f64, f64)>,
+    factor: f64,
+) -> Option<()> {
+    match action {
+        KeyAction::Quit => {
+            ventana::destruir(hwnd);
+            Some(())
+        }
+        KeyAction::Open => {
+            ventana::elegir(hwnd);
+            Some(())
+        }
+        KeyAction::Fullscreen => {
+            if repeated {
+                return None;
+            }
+            ventana::alternar_pantalla_completa(hwnd);
+            Some(())
+        }
+        KeyAction::ToggleTitleless => {
+            if repeated {
+                return None;
+            }
+            ventana::toggle_titleless(hwnd);
+            Some(())
+        }
+        KeyAction::Move(steps) => {
+            let scaled = if factor == 1.0 {
+                steps
+            } else {
+                (steps as f64 * factor).round() as isize
+            };
+            ventana::con_app(|a| a.mover(scaled, repeated))
+        }
+        KeyAction::First => ventana::con_app(|a| a.ir_al_extremo(false)),
+        KeyAction::Last => ventana::con_app(|a| a.ir_al_extremo(true)),
+        KeyAction::Zoom(steps) => ventana::con_app(|a| a.zoom(steps * factor, point)),
+        KeyAction::Rotate => {
+            if repeated {
+                return None;
+            }
+            ventana::con_app(App::girar)
+        }
+        KeyAction::Fit => ventana::con_app(App::ajustar),
+        KeyAction::ActualSize => ventana::con_app(|a| a.escala_real(None)),
+        KeyAction::ToggleScale => ventana::con_app(|a| a.alternar_escala(point)),
+        KeyAction::Menu => ventana::abrir_menu(hwnd, (-1, -1)),
+        KeyAction::OpenWelcome => {
+            if ventana::con_app(|a| a.en_bienvenida()) == Some(true) {
+                ventana::elegir(hwnd);
+                Some(())
+            } else {
+                None
+            }
+        }
+        KeyAction::CopyFile => {
+            if repeated {
+                return None;
+            }
+            let path = current_path()?;
+            let _ = clipboard::copy_file(hwnd, &path);
+            Some(())
+        }
+        KeyAction::CopyPath => {
+            if repeated {
+                return None;
+            }
+            let path = current_path()?;
+            let _ = clipboard::copy_text(hwnd, path.as_os_str());
+            Some(())
+        }
+        KeyAction::CopyName => {
+            if repeated {
+                return None;
+            }
+            let path = current_path()?;
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            let _ = clipboard::copy_text(hwnd, name);
+            Some(())
+        }
+        KeyAction::ShowInFolder => {
+            if repeated {
+                return None;
+            }
+            let path = current_path()?;
+            let _ = dinamico::show_in_folder(hwnd, &path);
+            Some(())
+        }
+        KeyAction::OpenWith(application) => {
+            if repeated {
+                return None;
+            }
+            let path = current_path()?;
+            let _ = dinamico::open_with_app(hwnd, &application, &path);
+            Some(())
+        }
+    }
+}
+
+fn current_path() -> Option<PathBuf> {
+    ventana::con_app(|a| a.current_path().map(Path::to_path_buf)).flatten()
+}

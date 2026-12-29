@@ -252,7 +252,7 @@ impl App {
     }
 
     /// 当前图片的路径；欢迎页还没有图片时返回 `None`。
-    pub fn ruta_actual(&self) -> Option<&Path> {
+    pub fn current_path(&self) -> Option<&Path> {
         self.galeria.as_ref().map(|g| g.actual())
     }
 

@@ -1,5 +1,6 @@
 //! La ventana de Windows: crea, traduce mensajes en acciones y ofrece utilidades a `App`.
 
+use crate::actions::execute_shortcut;
 use crate::adelanto;
 use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
@@ -7,7 +8,7 @@ use crate::keymap::{self, Action as KeyAction};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, Aspecto, Lugar};
 use crate::tiempos::marcar;
-use crate::{apertura, dinamico, gdi, portapapeles};
+use crate::{apertura, dinamico, gdi};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -81,7 +82,7 @@ impl Buzon {
 
 /// Windows llama a `procedimiento` dentro de algunas funciones que `App` usa. En ese caso `App`
 /// ya está tomada y el mensaje recibe el trato por defecto.
-fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
+pub(crate) fn con_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok()?.as_mut().map(f))
 }
 
@@ -243,7 +244,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         Some(l) => l.marco,
         None => centrado(&pantalla.rcWork),
     };
-    let mut estilo = if completa { ESTILO_COMPLETA } else { estilo_ventana() };
+    let mut estilo = if completa { ESTILO_COMPLETA } else { window_style() };
     if lugar.is_some_and(|l| l.maximizada) {
         estilo |= WS_MAXIMIZE;
     }
@@ -475,7 +476,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                     let mut p = POINT { x: punto.0, y: punto.1 };
                     unsafe { _ = ScreenToClient(hwnd, &mut p) };
                     let factor = (delta as f64).abs() / WHEEL_DELTA as f64;
-                    ejecutar_atajo(
+                    execute_shortcut(
                         hwnd,
                         action,
                         false,
@@ -494,7 +495,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             };
             let (ctrl, alt, shift) = pressed_modifiers();
             match keymap::action_for_mouse(button, ctrl, alt, shift) {
-                Some(action) => ejecutar_atajo(hwnd, action, false, None, 1.0),
+                Some(action) => execute_shortcut(hwnd, action, false, None, 1.0),
                 None => Some(()),
             }
         }
@@ -557,7 +558,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                         unsafe { _ = ScreenToClient(hwnd, &mut p) };
                         Some((p.x as f64, p.y as f64))
                     };
-                    ejecutar_atajo(hwnd, action, false, client_point, 1.0)
+                    execute_shortcut(hwnd, action, false, client_point, 1.0)
                 }
                 None => Some(()),
             }
@@ -575,7 +576,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_LBUTTONDBLCLK => {
             let (ctrl, alt, shift) = pressed_modifiers();
             match keymap::action_for_mouse(keymap::MouseButton::Double, ctrl, alt, shift) {
-                Some(action) => ejecutar_atajo(hwnd, action, false, Some(en_foto), 1.0),
+                Some(action) => execute_shortcut(hwnd, action, false, Some(en_foto), 1.0),
                 None => Some(()),
             }
         }
@@ -622,118 +623,11 @@ fn pressed_modifiers() -> (bool, bool, bool) {
 fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
     let (ctrl, alt, shift) = pressed_modifiers();
     let action = keymap::action_for(vk, ctrl, alt, shift)?;
-    ejecutar_atajo(hwnd, action, repetida, None, 1.0)
-}
-
-fn ejecutar_atajo(
-    hwnd: HWND,
-    action: KeyAction,
-    repetida: bool,
-    punto: Option<(f64, f64)>,
-    factor: f64,
-) -> Option<()> {
-    match action {
-        KeyAction::Quit => {
-            unsafe { _ = DestroyWindow(hwnd) };
-            Some(())
-        }
-        KeyAction::Open => {
-            elegir(hwnd);
-            Some(())
-        }
-        KeyAction::Fullscreen => {
-            if repetida {
-                return None;
-            }
-            alternar_pantalla_completa(hwnd);
-            Some(())
-        }
-        KeyAction::ToggleTitleless => {
-            if repetida {
-                return None;
-            }
-            alternar_sin_titulo(hwnd);
-            Some(())
-        }
-        KeyAction::Move(steps) => {
-            let scaled = if factor == 1.0 {
-                steps
-            } else {
-                (steps as f64 * factor).round() as isize
-            };
-            con_app(|a| a.mover(scaled, repetida))
-        }
-        KeyAction::First => con_app(|a| a.ir_al_extremo(false)),
-        KeyAction::Last => con_app(|a| a.ir_al_extremo(true)),
-        KeyAction::Zoom(steps) => con_app(|a| a.zoom(steps * factor, punto)),
-        KeyAction::Rotate => {
-            if repetida {
-                return None;
-            }
-            con_app(App::girar)
-        }
-        KeyAction::Fit => con_app(App::ajustar),
-        KeyAction::ActualSize => con_app(|a| a.escala_real(None)),
-        KeyAction::ToggleScale => con_app(|a| a.alternar_escala(punto)),
-        KeyAction::Menu => abrir_menu(hwnd, (-1, -1)),
-        KeyAction::OpenWelcome => {
-            if con_app(|a| a.en_bienvenida()) == Some(true) {
-                elegir(hwnd);
-                Some(())
-            } else {
-                None
-            }
-        }
-        KeyAction::CopyFile => {
-            if repetida {
-                return None;
-            }
-            let ruta = ruta_actual()?;
-            let _ = portapapeles::copiar_archivo(hwnd, &ruta);
-            Some(())
-        }
-        KeyAction::CopyPath => {
-            if repetida {
-                return None;
-            }
-            let ruta = ruta_actual()?;
-            let _ = portapapeles::copiar_texto(hwnd, ruta.as_os_str());
-            Some(())
-        }
-        KeyAction::CopyName => {
-            if repetida {
-                return None;
-            }
-            let ruta = ruta_actual()?;
-            let nombre = ruta.file_name().unwrap_or(ruta.as_os_str());
-            let _ = portapapeles::copiar_texto(hwnd, nombre);
-            Some(())
-        }
-        KeyAction::ShowInFolder => {
-            if repetida {
-                return None;
-            }
-            let ruta = ruta_actual()?;
-            let _ = dinamico::mostrar_en_explorador(hwnd, &ruta);
-            Some(())
-        }
-        KeyAction::OpenWith(aplicacion) => {
-            if repetida {
-                return None;
-            }
-            let ruta = ruta_actual()?;
-            let _ = dinamico::abrir_con_aplicacion(hwnd, &aplicacion, &ruta);
-            Some(())
-        }
-    }
-}
-
-fn ruta_actual() -> Option<PathBuf> {
-    con_app(|a| a.ruta_actual().map(Path::to_path_buf)).flatten()
+    execute_shortcut(hwnd, action, repetida, None, 1.0)
 }
 
 /// El diálogo atiende mensajes por su cuenta, así que corre con `App` libre.
-fn elegir(hwnd: HWND) {
+pub(crate) fn elegir(hwnd: HWND) {
     if let Some(ruta) = dinamico::elegir_archivo(hwnd) {
         con_app(|a| a.abrir(ruta));
     }
@@ -744,24 +638,24 @@ fn a_pantalla_completa(hwnd: HWND) -> bool {
 }
 
 /// 根据当前会话状态返回普通窗口样式：无标题栏或系统默认标题栏。
-fn estilo_ventana() -> WINDOW_STYLE {
+fn window_style() -> WINDOW_STYLE {
     if SIN_TITULO.get() { ESTILO_SIN_TITULO } else { ESTILO_VENTANA }
 }
 
-fn alternar_sin_titulo(hwnd: HWND) {
+pub(crate) fn toggle_titleless(hwnd: HWND) {
     SIN_TITULO.set(!SIN_TITULO.get());
     // 全屏本身没有标题栏，切换只记录状态，回到普通窗口后生效。
     if a_pantalla_completa(hwnd) {
         return;
     }
-    aplicar_estilo_ventana(hwnd);
+    apply_window_style(hwnd);
 }
 
-fn aplicar_estilo_ventana(hwnd: HWND) {
+fn apply_window_style(hwnd: HWND) {
     unsafe {
         let old_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
         let keep = old_style & (WS_VISIBLE.0 | WS_MAXIMIZE.0 | WS_MINIMIZE.0);
-        let style = WINDOW_STYLE(estilo_ventana().0 | keep);
+        let style = WINDOW_STYLE(window_style().0 | keep);
         let maximized = IsZoomed(hwnd).as_bool();
         let minimized = IsIconic(hwnd).as_bool();
         let client = (!maximized && !minimized).then(|| interior(hwnd));
@@ -804,7 +698,7 @@ fn aplicar_estilo_ventana(hwnd: HWND) {
     con_app(|a| a.cambiar_tamano(true));
 }
 
-fn alternar_pantalla_completa(hwnd: HWND) {
+pub(crate) fn alternar_pantalla_completa(hwnd: HWND) {
     let completa = a_pantalla_completa(hwnd);
     recordar_lugar(hwnd);
     if con_app(|a| a.en_bienvenida()) == Some(false) {
@@ -823,8 +717,8 @@ fn alternar_pantalla_completa(hwnd: HWND) {
         });
         let (estilo, r) = match lugar {
             _ if !completa => (ESTILO_COMPLETA, info.rcMonitor),
-            Some(l) => (estilo_ventana(), l.marco),
-            None => (estilo_ventana(), centrado(&info.rcWork)),
+            Some(l) => (window_style(), l.marco),
+            None => (window_style(), centrado(&info.rcWork)),
         };
         SetWindowLongPtrW(hwnd, GWL_STYLE, (estilo | WS_VISIBLE).0 as isize);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
@@ -924,7 +818,7 @@ fn cambiar_idioma(i: Idioma) {
 }
 
 /// `punto` está en coordenadas de pantalla, o es (-1, -1) si se pidió con el teclado.
-fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
+pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     let r = interior(hwnd);
     let mut p = POINT { x: punto.0, y: punto.1 };
     if punto == (-1, -1) {

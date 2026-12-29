@@ -71,34 +71,34 @@ pub fn abrir_archivo(hwnd: HWND, ruta: &Path) -> Result<()> {
 }
 
 /// 在资源管理器中打开文件所在目录并选中该文件。
-pub fn mostrar_en_explorador(hwnd: HWND, ruta: &Path) -> Result<()> {
-    let parametros = format!("/select,\"{}\"", ruta.to_string_lossy());
-    ejecutar_shell(hwnd, "explorer.exe", Some(&parametros))
+pub fn show_in_folder(hwnd: HWND, path: &Path) -> Result<()> {
+    let parameters = format!("/select,\"{}\"", path.to_string_lossy());
+    execute_shell(hwnd, "explorer.exe", Some(&parameters))
 }
 
 /// 使用指定应用打开文件。
-pub fn abrir_con_aplicacion(hwnd: HWND, aplicacion: &str, ruta: &Path) -> Result<()> {
-    let parametros = format!("\"{}\"", ruta.to_string_lossy());
-    ejecutar_shell(hwnd, aplicacion, Some(&parametros))
+pub fn open_with_app(hwnd: HWND, application: &str, path: &Path) -> Result<()> {
+    let parameters = format!("\"{}\"", path.to_string_lossy());
+    execute_shell(hwnd, application, Some(&parameters))
 }
 
 fn abrir_con_shell(hwnd: HWND, destino: &str) -> Result<()> {
-    ejecutar_shell(hwnd, destino, None)
+    execute_shell(hwnd, destino, None)
 }
 
-fn ejecutar_shell(hwnd: HWND, archivo: &str, parametros: Option<&str>) -> Result<()> {
+fn execute_shell(hwnd: HWND, file: &str, parameters: Option<&str>) -> Result<()> {
     type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
     const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
     let nada = PCWSTR::null();
-    let resultado = unsafe {
+    let result = unsafe {
         let f: F = std::mem::transmute(funcion(w!("shell32.dll"), s!("ShellExecuteW"))?);
-        let archivo = HSTRING::from(archivo);
-        let parametros = parametros.map(HSTRING::from);
-        let parametros = parametros.as_ref().map_or(nada, |p| PCWSTR(p.as_ptr()));
-        f(hwnd, w!("open"), PCWSTR(archivo.as_ptr()), parametros, nada, MOSTRAR)
+        let file = HSTRING::from(file);
+        let parameters = parameters.map(HSTRING::from);
+        let parameters = parameters.as_ref().map_or(nada, |p| PCWSTR(p.as_ptr()));
+        f(hwnd, w!("open"), PCWSTR(file.as_ptr()), parameters, nada, MOSTRAR)
     };
     // Hasta 32 es un error; desde ahí, solo significa que salió bien.
-    if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }
+    if result > 32 { Ok(()) } else { Err(Error::from_thread()) }
 }
 
 pub fn dispositivo_d3d(tipo: D3D_DRIVER_TYPE) -> Result<ID3D11Device> {

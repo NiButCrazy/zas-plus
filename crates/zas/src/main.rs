@@ -14,11 +14,15 @@
 //! `--demora-gpu ms` simula una tarjeta gráfica lenta para arrancar; es para las pruebas.
 
 #[cfg(windows)]
+mod actions;
+#[cfg(windows)]
 mod adelanto;
 #[cfg(windows)]
 mod apertura;
 #[cfg(windows)]
 mod app;
+#[cfg(windows)]
+mod clipboard;
 #[cfg(windows)]
 mod compositor;
 #[cfg(windows)]
@@ -35,8 +39,6 @@ mod keymap;
 mod menu;
 #[cfg(windows)]
 mod preferencias;
-#[cfg(windows)]
-mod portapapeles;
 #[cfg(windows)]
 mod sistema;
 #[cfg(windows)]
