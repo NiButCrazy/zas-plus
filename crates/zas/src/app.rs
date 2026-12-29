@@ -251,6 +251,11 @@ impl App {
         self.galeria.is_none()
     }
 
+    /// 当前图片的路径；欢迎页还没有图片时返回 `None`。
+    pub fn ruta_actual(&self) -> Option<&Path> {
+        self.galeria.as_ref().map(|g| g.actual())
+    }
+
     /// Color y opacidad del fondo. La bienvenida es siempre la de la marca.
     fn fondo(&self) -> ([u8; 3], f32) {
         let a = if self.en_bienvenida() { Aspecto::default() } else { self.opciones.aspecto };

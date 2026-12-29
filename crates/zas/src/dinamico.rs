@@ -70,14 +70,32 @@ pub fn abrir_archivo(hwnd: HWND, ruta: &Path) -> Result<()> {
     abrir_con_shell(hwnd, &ruta.to_string_lossy())
 }
 
+/// 在资源管理器中打开文件所在目录并选中该文件。
+pub fn mostrar_en_explorador(hwnd: HWND, ruta: &Path) -> Result<()> {
+    let parametros = format!("/select,\"{}\"", ruta.to_string_lossy());
+    ejecutar_shell(hwnd, "explorer.exe", Some(&parametros))
+}
+
+/// 使用指定应用打开文件。
+pub fn abrir_con_aplicacion(hwnd: HWND, aplicacion: &str, ruta: &Path) -> Result<()> {
+    let parametros = format!("\"{}\"", ruta.to_string_lossy());
+    ejecutar_shell(hwnd, aplicacion, Some(&parametros))
+}
+
 fn abrir_con_shell(hwnd: HWND, destino: &str) -> Result<()> {
+    ejecutar_shell(hwnd, destino, None)
+}
+
+fn ejecutar_shell(hwnd: HWND, archivo: &str, parametros: Option<&str>) -> Result<()> {
     type F = unsafe extern "system" fn(HWND, PCWSTR, PCWSTR, PCWSTR, PCWSTR, i32) -> isize;
     const MOSTRAR: i32 = 1; // SW_SHOWNORMAL
     let nada = PCWSTR::null();
     let resultado = unsafe {
         let f: F = std::mem::transmute(funcion(w!("shell32.dll"), s!("ShellExecuteW"))?);
-        let destino = HSTRING::from(destino);
-        f(hwnd, w!("open"), PCWSTR(destino.as_ptr()), nada, nada, MOSTRAR)
+        let archivo = HSTRING::from(archivo);
+        let parametros = parametros.map(HSTRING::from);
+        let parametros = parametros.as_ref().map_or(nada, |p| PCWSTR(p.as_ptr()));
+        f(hwnd, w!("open"), PCWSTR(archivo.as_ptr()), parametros, nada, MOSTRAR)
     };
     // Hasta 32 es un error; desde ahí, solo significa que salió bien.
     if resultado > 32 { Ok(()) } else { Err(Error::from_thread()) }

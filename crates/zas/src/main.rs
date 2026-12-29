@@ -36,6 +36,8 @@ mod menu;
 #[cfg(windows)]
 mod preferencias;
 #[cfg(windows)]
+mod portapapeles;
+#[cfg(windows)]
 mod sistema;
 #[cfg(windows)]
 mod tiempos;

@@ -80,6 +80,8 @@ pub struct Config {
     pub zoom_animation: bool,
     /// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
     pub auto_zoom_threshold: u32,
+    /// 是否默认使用无标题栏窗口（仅去掉标题栏，保留系统边框）。
+    pub titleless: bool,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
 }
@@ -91,6 +93,7 @@ impl Default for Config {
             efecto: false,
             zoom_animation: true,
             auto_zoom_threshold: 512,
+            titleless: false,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
         }
@@ -200,6 +203,9 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("auto_zoom_threshold").and_then(|v| v.as_integer()) {
         c.auto_zoom_threshold = v.clamp(0, u32::MAX as i64) as u32;
     }
+    if let Some(v) = tabla.get("titleless").and_then(|v| v.as_bool()) {
+        c.titleless = v;
+    }
     if let Some(bg) = tabla.get("background").and_then(|v| v.as_table()) {
         if let Some(color) = bg.get("color").and_then(|v| v.as_str())
             && let Some(rgb) = color_de(color)
@@ -256,6 +262,11 @@ pub fn zoom_animation() -> bool {
 /// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
 pub fn auto_zoom_threshold() -> u32 {
     config().auto_zoom_threshold
+}
+
+/// 是否默认使用无标题栏窗口。
+pub fn titleless() -> bool {
+    config().titleless
 }
 
 pub fn aspecto() -> Aspecto {
@@ -390,6 +401,7 @@ mod pruebas {
             opening_effect = true
             zoom_animation = false
             auto_zoom_threshold = 768
+            titleless = true
             [background]
             color = "#112233"
             opacity = 40
@@ -401,6 +413,7 @@ mod pruebas {
         assert!(c.efecto);
         assert!(!c.zoom_animation);
         assert_eq!(c.auto_zoom_threshold, 768);
+        assert!(c.titleless);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);
     }

@@ -18,6 +18,9 @@ zoom_animation = true
 # 自动缩放阈值：按图片长边判断，长边小于该值的图片会放大到该值（默认 512；设为 0 关闭自动缩放）
 auto_zoom_threshold = 512
 
+# 是否默认去掉窗口标题栏：只移除标题栏，保留系统边框和原生缩放；快捷键切换只影响当前会话
+titleless = false
+
 [background]
 # 背景颜色，格式为 #RRGGBB
 color = "#16181D"

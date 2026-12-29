@@ -9,11 +9,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY;
 const TEMPLATE: &str = include_str!("../../../input.example.toml");
 
 /// 快捷键可以执行的命令。
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     Quit,
     Open,
     Fullscreen,
+    ToggleTitleless,
     Move(isize),
     First,
     Last,
@@ -24,6 +25,11 @@ pub enum Action {
     ToggleScale,
     Menu,
     OpenWelcome,
+    CopyFile,
+    CopyPath,
+    CopyName,
+    ShowInFolder,
+    OpenWith(String),
 }
 
 /// 规范化后的按键，不包含修饰键。
@@ -98,7 +104,7 @@ impl Keymap {
             .iter()
             .rev()
             .find(|(chord, _)| chord.matches(pressed))
-            .map(|(_, action)| *action)
+            .map(|(_, action)| action.clone())
     }
 }
 
@@ -218,11 +224,16 @@ fn parse(text: &str) -> Parsed {
     let mut errors = Vec::new();
     for (index, raw_line) in text.lines().enumerate() {
         let line_no = index + 1;
-        let line = raw_line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
+        let tokens = match tokenize_line(raw_line) {
+            Ok(tokens) => tokens,
+            Err(error) => {
+                errors.push(format!("第 {line_no} 行：{error}"));
+                continue;
+            }
+        };
+        if tokens.is_empty() {
             continue;
         }
-        let tokens: Vec<&str> = line.split_whitespace().collect();
         if tokens.len() < 2 {
             errors.push(format!("第 {line_no} 行缺少函数名"));
             continue;
@@ -231,14 +242,14 @@ fn parse(text: &str) -> Parsed {
             errors.push(format!("第 {line_no} 行参数过多"));
             continue;
         }
-        let chord = match parse_chord(tokens[0]) {
+        let chord = match parse_chord(&tokens[0]) {
             Ok(chord) => chord,
             Err(error) => {
                 errors.push(format!("第 {line_no} 行快捷键无效：{error}"));
                 continue;
             }
         };
-        let action = match parse_action(tokens[1], tokens.get(2).copied()) {
+        let action = match parse_action(&tokens[1], tokens.get(2).map(String::as_str)) {
             Ok(action) => action,
             Err(error) => {
                 errors.push(format!("第 {line_no} 行函数无效：{error}"));
@@ -248,6 +259,40 @@ fn parse(text: &str) -> Parsed {
         keymap.bindings.push((chord, action));
     }
     Parsed { keymap, errors }
+}
+
+/// 按空白拆分参数，并支持用双引号包裹含空格的路径；`#` 在引号外开始注释。
+fn tokenize_line(raw_line: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quoted = false;
+    for ch in raw_line.chars() {
+        if quoted {
+            if ch == '"' {
+                quoted = false;
+            } else {
+                current.push(ch);
+            }
+            continue;
+        }
+        match ch {
+            '#' => break,
+            '"' => quoted = true,
+            c if c.is_whitespace() => {
+                if !current.is_empty() {
+                    tokens.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if quoted {
+        return Err("引号未闭合".into());
+    }
+    if !current.is_empty() {
+        tokens.push(current);
+    }
+    Ok(tokens)
 }
 
 fn parse_chord(token: &str) -> Result<KeyChord, String> {
@@ -349,6 +394,7 @@ fn parse_action(name: &str, arg: Option<&str>) -> Result<Action, String> {
         "quit" => no_arg(Action::Quit),
         "open" => no_arg(Action::Open),
         "fullscreen" => no_arg(Action::Fullscreen),
+        "toggle_titleless" => no_arg(Action::ToggleTitleless),
         "move" => {
             let value = arg.ok_or_else(|| "move 需要整数参数".to_string())?;
             let steps = value
@@ -374,6 +420,16 @@ fn parse_action(name: &str, arg: Option<&str>) -> Result<Action, String> {
         "toggle_scale" => no_arg(Action::ToggleScale),
         "menu" => no_arg(Action::Menu),
         "open_welcome" => no_arg(Action::OpenWelcome),
+        "copy_file" => no_arg(Action::CopyFile),
+        "copy_path" => no_arg(Action::CopyPath),
+        "copy_name" => no_arg(Action::CopyName),
+        "show_in_folder" => no_arg(Action::ShowInFolder),
+        "open_with" => {
+            let value = arg
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| "open_with 需要应用路径参数".to_string())?;
+            Ok(Action::OpenWith(value.to_string()))
+        }
         _ => Err(format!("未知函数 {name}")),
     }
 }
@@ -420,6 +476,8 @@ mod pruebas {
         let key = |token| parse_chord(token).unwrap();
         assert_eq!(parsed.keymap.find(&key("ESC")), Some(Action::Quit));
         assert_eq!(parsed.keymap.find(&key("Ctrl+O")), Some(Action::Open));
+        assert_eq!(parsed.keymap.find(&key("B")), Some(Action::ToggleTitleless));
+        assert_eq!(parsed.keymap.find(&key("Ctrl+C")), Some(Action::CopyFile));
         assert_eq!(parsed.keymap.find(&key("RIGHT")), Some(Action::Move(1)));
         assert_eq!(parsed.keymap.find(&key("LEFT")), Some(Action::Move(-1)));
         assert_eq!(parsed.keymap.find(&key("+")), Some(Action::Zoom(1.0)));
@@ -456,6 +514,25 @@ mod pruebas {
             parsed.keymap.find(&parse_chord("2").unwrap()),
             Some(Action::ActualSize)
         );
+    }
+
+    #[test]
+    fn acepta_aplicacion_entre_comillas() {
+        let parsed = parse(
+            "Ctrl+Shift+E open_with \"C:\\Program Files\\App\\app.exe\" # 指定应用打开\n",
+        );
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        let chord = parse_chord("Ctrl+Shift+E").unwrap();
+        assert_eq!(
+            parsed.keymap.find(&chord),
+            Some(Action::OpenWith("C:\\Program Files\\App\\app.exe".to_string()))
+        );
+    }
+
+    #[test]
+    fn las_comillas_sin_cerrar_son_error() {
+        let parsed = parse("Ctrl+Shift+E open_with \"C:\\Program Files\\App\\app.exe\n");
+        assert_eq!(parsed.errors.len(), 1);
     }
 
     #[test]

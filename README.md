@@ -72,13 +72,17 @@
 - 示例配置见仓库根目录的 `config.example.toml`。
 - `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时为梯度式缩放。
 - `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放；设为 `0` 表示关闭自动缩放。
+- `titleless`（默认 `false`）：是否默认去掉窗口标题栏；只移除标题栏，保留系统边框、窗口阴影和原生拖动边缘缩放能力。快捷键 `toggle_titleless` 可在当前会话临时切换，不写回配置文件。
 
 #### 快捷键配置
 
 - 默认路径：`%APPDATA%\Zas\input.toml`（与 `config.toml` 同目录）；文件不存在时首次启动会自动创建默认模板。
 - 采用类似 mpv `input.conf` 的逐行格式（虽然扩展名是 `.toml`，但内容不是 TOML 表结构）：每行 `快捷键 函数 [参数]`，支持 `#` 注释；同一快捷键后出现的绑定覆盖前面的；文件中没有出现的快捷键不再绑定。
 - 示例配置见仓库根目录的 `input.example.toml`，默认模板与原有硬编码快捷键行为一致。
-- 命令：`quit`、`open`、`fullscreen`、`move <整数>`、`first`、`last`、`zoom <数值>`、`rotate`、`fit`、`actual_size`、`toggle_scale`、`menu`、`open_welcome`。
+- 命令：`quit`、`open`、`fullscreen`、`toggle_titleless`、`move <整数>`、`first`、`last`、`zoom <数值>`、`rotate`、`fit`、`actual_size`、`toggle_scale`、`menu`、`open_welcome`、`copy_file`、`copy_path`、`copy_name`、`show_in_folder`、`open_with <应用路径>`。
+- 文件操作命令：`copy_file` 把当前图片文件本身复制到剪贴板（可在资源管理器中粘贴）；`copy_path` 复制完整路径；`copy_name` 复制包含扩展名的文件名；`show_in_folder` 在资源管理器中打开目录并选中文件；`open_with` 使用指定应用打开当前图片。
+- 默认模板中只有 `Ctrl+C` 绑定 `copy_file`；其余文件操作命令默认未绑定，可按需自行加入 `input.toml`。
+- `open_with` 的应用路径支持双引号包裹含空格的路径，例如 `Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"`；`#` 只有不在引号内时才表示注释。
 - 按键支持字母、数字、方向键、`ESC`、`ENTER`、`SPACE`、`HOME`、`END`、`PAGEUP`、`PAGEDOWN`、`BACKSPACE`、`F1`~`F24`、`+`/`-`、鼠标侧键 `MOUSE_BACK`/`MOUSE_FORWARD`、鼠标双击 `MOUSE_DOUBLE`、鼠标右键 `MOUSE_RIGHT`、滚轮 `WHEEL_UP`/`WHEEL_DOWN`，以及 `Ctrl+`、`Alt+`、`Shift+` 修饰键。
 - 写错的快捷键或函数行会被忽略，并在启动时提示配置无效；其余有效行仍会生效。
 
@@ -90,7 +94,7 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 

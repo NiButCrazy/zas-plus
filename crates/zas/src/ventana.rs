@@ -7,7 +7,7 @@ use crate::keymap::{self, Action as KeyAction};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, Aspecto, Lugar};
 use crate::tiempos::marcar;
-use crate::{apertura, dinamico, gdi};
+use crate::{apertura, dinamico, gdi, portapapeles};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -18,7 +18,7 @@ use windows::Win32::Graphics::{Dwm::*, Gdi::*};
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::*;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
@@ -32,6 +32,9 @@ pub const T_VUELO: usize = 5;
 const WM_MENSAJE: u32 = WM_APP;
 /// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa el lienzo de la GPU.
 const ESTILO_VENTANA: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);
+/// 去掉标题栏，但保留系统边框和原生缩放能力。
+const ESTILO_SIN_TITULO: WINDOW_STYLE =
+    WINDOW_STYLE((WS_OVERLAPPEDWINDOW.0 & !WS_CAPTION.0) | WS_CLIPCHILDREN.0);
 const ESTILO_COMPLETA: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
@@ -46,6 +49,8 @@ thread_local! {
     static MENU_CERRADO: Cell<Option<Instant>> = const { Cell::new(None) };
     /// Cuándo se salió de la pantalla completa con un clic: puede ser la mitad de un doble clic.
     static SALIDA: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// 当前会话是否使用无标题栏窗口；全屏时切换只更新该状态，回到窗口后生效。
+    static SIN_TITULO: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Qué se mueve con el botón apretado, y la última posición del ratón.
@@ -114,6 +119,7 @@ pub fn ejecutar() {
     rechazar_intrusos();
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);
+    SIN_TITULO.set(preferencias::titleless());
     // La bienvenida es siempre una ventana; las fotos, según lo elegido.
     let completa = opciones.foto.is_some() && !opciones.en_ventana;
     let lugar = if completa { None } else { preferencias::lugar().filter(alcanzable) };
@@ -237,7 +243,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         Some(l) => l.marco,
         None => centrado(&pantalla.rcWork),
     };
-    let mut estilo = if completa { ESTILO_COMPLETA } else { ESTILO_VENTANA };
+    let mut estilo = if completa { ESTILO_COMPLETA } else { estilo_ventana() };
     if lugar.is_some_and(|l| l.maximizada) {
         estilo |= WS_MAXIMIZE;
     }
@@ -642,6 +648,13 @@ fn ejecutar_atajo(
             alternar_pantalla_completa(hwnd);
             Some(())
         }
+        KeyAction::ToggleTitleless => {
+            if repetida {
+                return None;
+            }
+            alternar_sin_titulo(hwnd);
+            Some(())
+        }
         KeyAction::Move(steps) => {
             let scaled = if factor == 1.0 {
                 steps
@@ -671,7 +684,52 @@ fn ejecutar_atajo(
                 None
             }
         }
+        KeyAction::CopyFile => {
+            if repetida {
+                return None;
+            }
+            let ruta = ruta_actual()?;
+            let _ = portapapeles::copiar_archivo(hwnd, &ruta);
+            Some(())
+        }
+        KeyAction::CopyPath => {
+            if repetida {
+                return None;
+            }
+            let ruta = ruta_actual()?;
+            let _ = portapapeles::copiar_texto(hwnd, ruta.as_os_str());
+            Some(())
+        }
+        KeyAction::CopyName => {
+            if repetida {
+                return None;
+            }
+            let ruta = ruta_actual()?;
+            let nombre = ruta.file_name().unwrap_or(ruta.as_os_str());
+            let _ = portapapeles::copiar_texto(hwnd, nombre);
+            Some(())
+        }
+        KeyAction::ShowInFolder => {
+            if repetida {
+                return None;
+            }
+            let ruta = ruta_actual()?;
+            let _ = dinamico::mostrar_en_explorador(hwnd, &ruta);
+            Some(())
+        }
+        KeyAction::OpenWith(aplicacion) => {
+            if repetida {
+                return None;
+            }
+            let ruta = ruta_actual()?;
+            let _ = dinamico::abrir_con_aplicacion(hwnd, &aplicacion, &ruta);
+            Some(())
+        }
     }
+}
+
+fn ruta_actual() -> Option<PathBuf> {
+    con_app(|a| a.ruta_actual().map(Path::to_path_buf)).flatten()
 }
 
 /// El diálogo atiende mensajes por su cuenta, así que corre con `App` libre.
@@ -683,6 +741,67 @@ fn elegir(hwnd: HWND) {
 
 fn a_pantalla_completa(hwnd: HWND) -> bool {
     unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_POPUP.0 != 0 }
+}
+
+/// 根据当前会话状态返回普通窗口样式：无标题栏或系统默认标题栏。
+fn estilo_ventana() -> WINDOW_STYLE {
+    if SIN_TITULO.get() { ESTILO_SIN_TITULO } else { ESTILO_VENTANA }
+}
+
+fn alternar_sin_titulo(hwnd: HWND) {
+    SIN_TITULO.set(!SIN_TITULO.get());
+    // 全屏本身没有标题栏，切换只记录状态，回到普通窗口后生效。
+    if a_pantalla_completa(hwnd) {
+        return;
+    }
+    aplicar_estilo_ventana(hwnd);
+}
+
+fn aplicar_estilo_ventana(hwnd: HWND) {
+    unsafe {
+        let old_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let keep = old_style & (WS_VISIBLE.0 | WS_MAXIMIZE.0 | WS_MINIMIZE.0);
+        let style = WINDOW_STYLE(estilo_ventana().0 | keep);
+        let maximized = IsZoomed(hwnd).as_bool();
+        let minimized = IsIconic(hwnd).as_bool();
+        let client = (!maximized && !minimized).then(|| interior(hwnd));
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style.0 as isize);
+        if let Some(mut outer) = client {
+            let ex_style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
+            if AdjustWindowRectExForDpi(
+                &mut outer,
+                style,
+                false,
+                ex_style,
+                GetDpiForWindow(hwnd),
+            )
+            .is_err()
+            {
+                _ = AdjustWindowRectEx(&mut outer, style, false, ex_style);
+            }
+            let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
+            _ = SetWindowPos(
+                hwnd,
+                None,
+                outer.left,
+                outer.top,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        } else {
+            _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+            );
+        }
+    }
+    con_app(|a| a.cambiar_tamano(true));
 }
 
 fn alternar_pantalla_completa(hwnd: HWND) {
@@ -704,8 +823,8 @@ fn alternar_pantalla_completa(hwnd: HWND) {
         });
         let (estilo, r) = match lugar {
             _ if !completa => (ESTILO_COMPLETA, info.rcMonitor),
-            Some(l) => (ESTILO_VENTANA, l.marco),
-            None => (ESTILO_VENTANA, centrado(&info.rcWork)),
+            Some(l) => (estilo_ventana(), l.marco),
+            None => (estilo_ventana(), centrado(&info.rcWork)),
         };
         SetWindowLongPtrW(hwnd, GWL_STYLE, (estilo | WS_VISIBLE).0 as isize);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
