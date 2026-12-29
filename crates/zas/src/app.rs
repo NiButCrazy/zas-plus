@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
-use zas_nucleo::marca::{Pose, pose};
+use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
 use zas_nucleo::{Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista, encajar, nucleos};
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -918,14 +918,18 @@ impl App {
             .map(|t| t.as_secs_f64());
 
         let en_bienvenida = self.galeria.is_none();
-        let animada = self
+        let (animada, opacidad) = self
             .bienvenida
             .filter(|_| en_bienvenida && ventana::con_animaciones())
-            .and_then(|t| pose(t.elapsed().as_secs_f64()));
+            .map_or((None, 1.0), |t| {
+                let s = t.elapsed().as_secs_f64();
+                (pose(s), opacidad_marca(s) as f32)
+            });
         let escena = Escena {
             fondo,
             foto,
             logo: en_bienvenida.then_some(animada.unwrap_or(Pose::QUIETA)),
+            opacidad,
             mensaje: if en_bienvenida {
                 Some(textos().invitacion)
             } else {

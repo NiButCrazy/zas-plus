@@ -1,4 +1,4 @@
-//! Todos los textos que ve la gente, en español y en inglés.
+//! Todos los textos que ve la gente, en cada idioma disponible.
 
 use crate::preferencias;
 use std::path::Path;
@@ -6,13 +6,43 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use zas_nucleo::{Error, Formato};
 
-/// Lo elegido en el menú.
-#[derive(Clone, Copy, PartialEq)]
+/// Lo elegido en el menú. El valor numérico es el que se guarda en el registro.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 pub enum Idioma {
-    /// El de Windows: español si está en español, y si no, inglés.
-    Automatico,
-    Espanol,
-    Ingles,
+    /// El de Windows: si no hay traducción para ese idioma, inglés.
+    Automatico = 0,
+    Espanol = 1,
+    Ingles = 2,
+    ChinoSimplificado = 3,
+}
+
+impl Idioma {
+    /// Opciones del menú, en el orden en que se muestran.
+    pub const OPCIONES: [Idioma; 4] =
+        [Idioma::Automatico, Idioma::Espanol, Idioma::Ingles, Idioma::ChinoSimplificado];
+
+    pub fn desde_valor(valor: u32) -> Idioma {
+        Self::OPCIONES.into_iter().find(|i| *i as u32 == valor).unwrap_or(Idioma::Automatico)
+    }
+
+    fn lengua(self) -> Option<&'static Lengua> {
+        LENGUAS.iter().find(|l| l.idioma == self)
+    }
+}
+
+/// Los datos que cambian de un idioma a otro. Añadir uno es sumar su `Textos` y una fila en
+/// `LENGUAS`: el resto del programa no necesita saber nada más.
+struct Lengua {
+    idioma: Idioma,
+    /// Nombre en su propia lengua: así lo encuentra quien no entiende la actual.
+    nombre: &'static str,
+    /// Identificador primario del idioma de interfaz de Windows (bits bajos de LANGID).
+    windows: u16,
+    textos: &'static Textos,
+    /// Familia y configuración regional para DirectWrite.
+    fuente: &'static str,
+    locale: &'static str,
 }
 
 pub struct Textos {
@@ -152,29 +182,132 @@ static INGLES: Textos = Textos {
     por_ciento: "%",
 };
 
-/// 0 mientras nadie necesite un texto: la primera foto no paga por averiguarlo.
-static ACTUAL: AtomicU8 = AtomicU8::new(0);
+static ZHCN: Textos = Textos {
+    invitacion: "将图片拖到此处，或点击选择一张",
+    aviso_menu: "右键点击可设置窗口、背景等更多选项",
+    sin_guardar: "无法保存您的偏好设置",
+    sin_translucido: "此电脑不支持半透明背景",
+    efecto_si: "打开效果：开",
+    efecto_no: "打开效果：关",
+    abriran_como_ultima: "照片将按照您上次使用的方式打开",
+    abriran_completas: "照片将以全屏方式打开",
+    abriran_en_ventana: "照片将在窗口中打开",
+    sin_ventana: "Zas 无法打开其窗口。",
+
+    ver_en_ventana: "在窗口中查看\tF",
+    ver_completa: "全屏查看\tF",
+    abrir_otra: "打开另一张图片…\tCtrl+O",
+    girar: "旋转\tR",
+    transparencia: "背景透明度",
+    transparencias: ["无", "低 (20%)", "中 (40%)", "高 (60%)", "最高 (80%)"],
+    color: "背景颜色",
+    colores: ["Zas 墨色", "黑色", "灰色", "白色"],
+    otro_color: "其他颜色…",
+    al_abrir: "打开照片时",
+    modos: ["与上次相同", "始终全屏", "始终在窗口中"],
+    efecto: "打开效果\tE",
+    idioma: "语言",
+    idioma_automatico: "与 Windows 相同",
+    cerrar: "关闭\tEsc",
+    ver_si_hay_nueva: "检查是否有新版本",
+    pagina_version: concat!("https://zas.centeran.com/version/#", env!("CARGO_PKG_VERSION")),
+    sin_navegador: "无法打开浏览器",
+
+    filtro_imagenes: "图片",
+    filtro_todos: "所有文件",
+
+    no_se_pudo_abrir: "无法打开",
+    no_esta: "文件已不存在",
+    sin_permiso: "您没有读取该文件的权限",
+    danada: "文件已损坏或不是支持的图片格式",
+    muy_grande: "图片太大",
+    falta_heic: "Windows 缺少必要的组件\n\
+        请从 Microsoft Store 安装“HEIF 图像扩展”和“HEVC 视频扩展”",
+    falta_avif: "Windows 缺少必要的组件\n\
+        请从 Microsoft Store 安装“HEIF 图像扩展”和“AV1 视频扩展”",
+    por_ciento: "%",
+};
+
+/// Las lenguas de verdad, sin `Automatico`. La primera que coincide con el idioma de Windows se
+/// usa en modo automático; si ninguna coincide, se cae en inglés.
+const LENGUAS: [Lengua; 3] = [
+    Lengua {
+        idioma: Idioma::Espanol,
+        nombre: "Español",
+        windows: 0x0A,
+        textos: &ESPANOL,
+        fuente: "Segoe UI",
+        locale: "es",
+    },
+    Lengua {
+        idioma: Idioma::Ingles,
+        nombre: "English",
+        windows: 0x09,
+        textos: &INGLES,
+        fuente: "Segoe UI",
+        locale: "en",
+    },
+    Lengua {
+        idioma: Idioma::ChinoSimplificado,
+        nombre: "简体中文",
+        windows: 0x04,
+        textos: &ZHCN,
+        fuente: "Microsoft YaHei UI",
+        locale: "zh-CN",
+    },
+];
+
+/// Posición de la lengua por defecto cuando Windows usa un idioma que Zas no traduce.
+const POR_DEFECTO: usize = 1;
+
+/// 0: todavía sin aplicar; 1..=LENGUAS.len(): posición en `LENGUAS` más uno.
+/// Así nadie paga por averiguar el idioma hasta que hace falta un texto.
+static ACTIVA: AtomicU8 = AtomicU8::new(0);
+
+fn activa() -> &'static Lengua {
+    let i = ACTIVA.load(Ordering::Relaxed);
+    if i == 0 {
+        aplicar(preferencias::idioma());
+        return activa();
+    }
+    &LENGUAS[i as usize - 1]
+}
+
+fn resolver(i: Idioma) -> &'static Lengua {
+    const PRINCIPAL: u16 = 0x3FF; // el resto de los bits es la variante regional
+    let buscada = match i {
+        Idioma::Automatico => {
+            let windows = unsafe { GetUserDefaultUILanguage() & PRINCIPAL };
+            LENGUAS.iter().find(|l| l.windows == windows)
+        }
+        otra => otra.lengua(),
+    };
+    buscada.unwrap_or(&LENGUAS[POR_DEFECTO])
+}
 
 pub fn textos() -> &'static Textos {
-    match ACTUAL.load(Ordering::Relaxed) {
-        0 => {
-            aplicar(preferencias::idioma());
-            textos()
-        }
-        1 => &ESPANOL,
-        _ => &INGLES,
+    activa().textos
+}
+
+/// Familia y configuración regional que necesita el pintor para el texto del idioma actual.
+pub fn tipografia() -> (&'static str, &'static str) {
+    let l = activa();
+    (l.fuente, l.locale)
+}
+
+/// Nombre de una opción del menú. El automático se muestra en el idioma actual; cada lengua, en
+/// la suya.
+pub fn nombre(i: Idioma) -> &'static str {
+    match i {
+        Idioma::Automatico => textos().idioma_automatico,
+        otra => otra.lengua().map_or("", |l| l.nombre),
     }
 }
 
 pub fn aplicar(i: Idioma) {
-    const PRINCIPAL: u16 = 0x3FF; // el resto de los bits es la variante regional
-    const ES: u16 = 0x0A;
-    let espanol = match i {
-        Idioma::Automatico => unsafe { GetUserDefaultUILanguage() & PRINCIPAL == ES },
-        Idioma::Espanol => true,
-        Idioma::Ingles => false,
-    };
-    ACTUAL.store(if espanol { 1 } else { 2 }, Ordering::Relaxed);
+    let elegida = resolver(i);
+    let pos = LENGUAS.iter().position(|l| l.idioma == elegida.idioma).unwrap_or(POR_DEFECTO);
+    ACTIVA.store(pos as u8 + 1, Ordering::Relaxed);
 }
 
 pub fn porcentaje(fraccion: f64) -> String {

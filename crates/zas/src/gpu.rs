@@ -2,7 +2,7 @@
 
 use crate::apertura::Vuelo;
 use crate::compositor::Compuesta;
-use crate::{dinamico, ventana};
+use crate::{dinamico, idioma, ventana};
 use std::cell::OnceCell;
 use std::time::Duration;
 use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, HWND};
@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Direct2D::{Common::*, *};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::{Common::*, *};
-use windows::core::{Interface, Result, w};
+use windows::core::{HSTRING, Interface, PCWSTR, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 use zas_nucleo::marca::{CHISPA, Pose, TINTA};
 use zas_nucleo::{Mapa, Rectangulo};
@@ -97,6 +97,8 @@ pub struct Gpu {
     texto: OnceCell<IDWriteFactory>,
     pincel: ID2D1SolidColorBrush,
     logo: Option<(ID2D1PathGeometry, ID2D1PathGeometry)>,
+    /// Para fundir el logo como una sola pieza y no superponer alfa en los cruces.
+    capa_logo: Option<ID2D1Layer>,
     tamano: (f32, f32),
     provisional: bool,
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
@@ -129,6 +131,8 @@ pub struct Escena<'a> {
     pub fondo: ([u8; 3], f32),
     pub foto: Option<(&'a Textura, Rectangulo)>,
     pub logo: Option<Pose>,
+    /// Opacidad del logo y de la invitación durante la entrada.
+    pub opacidad: f32,
     /// Texto grande al centro, o debajo del logo.
     pub mensaje: Option<&'a str>,
     /// Texto breve abajo, sobre una pastilla oscura.
@@ -190,6 +194,7 @@ impl Gpu {
             texto: OnceCell::new(),
             pincel,
             logo: None,
+            capa_logo: None,
             tamano: (0.0, 0.0),
             provisional: d.provisional,
         };
@@ -211,6 +216,7 @@ impl Gpu {
         c.relevar(&cadena)?;
         (self.contexto, self.pincel, self.cadena) = (contexto, pincel, cadena);
         self.logo = None;
+        self.capa_logo = None;
         self.provisional = d.provisional;
         self.enlazar(tamano)
     }
@@ -357,7 +363,7 @@ impl Gpu {
             if let Some(pose) = e.logo {
                 let escala = (380.0 * k).min(ancho * 0.6) / 386.0;
                 let arriba = alto * 0.44 - 62.0 * escala;
-                self.dibujar_logo(pose, escala, ancho / 2.0 - 173.0 * escala, arriba)?;
+                self.dibujar_logo(pose, escala, ancho / 2.0 - 173.0 * escala, arriba, e.opacidad)?;
                 linea = arriba + 124.0 * escala + 64.0 * k;
             }
             if let Some(texto) = e.mensaje {
@@ -374,7 +380,8 @@ impl Gpu {
                     self.pincel.SetColor(&color(TINTA, 0.82));
                     self.contexto.FillRoundedRectangle(&placa, &self.pincel);
                 }
-                self.pincel.SetColor(&color(BLANCO, 0.82));
+                let alfa = if e.logo.is_some() { e.opacidad } else { 1.0 };
+                self.pincel.SetColor(&color(BLANCO, 0.82 * alfa));
                 self.contexto.DrawTextLayout(punto, &t, &self.pincel, D2D1_DRAW_TEXT_OPTIONS_CLIP);
             }
             let mut base = alto - 28.0 * k;
@@ -414,14 +421,17 @@ impl Gpu {
         }
         let texto = self.texto.get().unwrap();
         unsafe {
+            let (fuente, locale) = idioma::tipografia();
+            let fuente = HSTRING::from(fuente);
+            let locale = HSTRING::from(locale);
             let formato = texto.CreateTextFormat(
-                w!("Segoe UI"),
+                PCWSTR(fuente.as_ptr()),
                 None,
                 DWRITE_FONT_WEIGHT_NORMAL,
                 DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL,
                 cuerpo,
-                w!("es"),
+                PCWSTR(locale.as_ptr()),
             )?;
             formato.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
             formato.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
@@ -438,13 +448,44 @@ impl Gpu {
     }
 
     /// Mismas piezas que `arte/zas-animado.svg`.
-    unsafe fn dibujar_logo(&mut self, p: Pose, escala: f32, x: f32, y: f32) -> Result<()> {
+    unsafe fn dibujar_logo(
+        &mut self,
+        p: Pose,
+        escala: f32,
+        x: f32,
+        y: f32,
+        opacidad: f32,
+    ) -> Result<()> {
         unsafe {
             if self.logo.is_none() {
                 self.logo = Some((self.letra_z()?, self.letra_s()?));
             }
+            let con_capa = opacidad < 1.0;
+            if con_capa && self.capa_logo.is_none() {
+                self.capa_logo = Some(self.contexto.CreateLayer(None)?);
+            }
+            let capa = self.capa_logo.clone();
             let (z, s) = self.logo.as_ref().unwrap();
             let c = &self.contexto;
+            c.SetTransform(&Matrix3x2::identity());
+            if let Some(capa) = con_capa.then_some(capa.as_ref()).flatten() {
+                let parametros = D2D1_LAYER_PARAMETERS1 {
+                    contentBounds: rect(
+                        x - 20.0 * escala,
+                        y - 20.0 * escala,
+                        386.0 * escala,
+                        164.0 * escala,
+                    ),
+                    geometricMask: std::mem::ManuallyDrop::new(None),
+                    maskAntialiasMode: D2D1_ANTIALIAS_MODE_PER_PRIMITIVE,
+                    maskTransform: Matrix3x2::identity(),
+                    opacity: opacidad.clamp(0.0, 1.0),
+                    opacityBrush: std::mem::ManuallyDrop::new(None),
+                    layerOptions: D2D1_LAYER_OPTIONS1_NONE,
+                };
+                c.PushLayer(&parametros, capa);
+            }
+            let alfa = if con_capa { 1.0 } else { opacidad };
             let en = |dx: f32| Matrix3x2 {
                 m11: escala,
                 m12: 0.0,
@@ -453,7 +494,7 @@ impl Gpu {
                 m31: x + dx * escala,
                 m32: y,
             };
-            self.pincel.SetColor(&color(BLANCO, 1.0));
+            self.pincel.SetColor(&color(BLANCO, alfa));
             c.SetTransform(&en(0.0));
             c.FillGeometry(z, &self.pincel, None);
             c.DrawGeometry(s, &self.pincel, 28.0, None);
@@ -466,7 +507,7 @@ impl Gpu {
             // El punto entra desde fuera del dibujo: el recorte lo oculta hasta que llega.
             c.SetTransform(&en(0.0));
             c.PushAxisAlignedClip(&rect(-20.0, -20.0, 386.0, 164.0), D2D1_ANTIALIAS_MODE_ALIASED);
-            self.pincel.SetColor(&color(CHISPA, 1.0));
+            self.pincel.SetColor(&color(CHISPA, alfa));
             let punto = D2D1_ELLIPSE {
                 point: v(176.0 + p.punto_x as f32, 62.0),
                 radiusX: 17.0 * p.punto_escala.0 as f32,
@@ -475,6 +516,9 @@ impl Gpu {
             c.FillEllipse(&punto, &self.pincel);
             c.PopAxisAlignedClip();
             c.SetTransform(&Matrix3x2::identity());
+            if con_capa {
+                c.PopLayer();
+            }
         }
         Ok(())
     }

@@ -91,11 +91,7 @@ pub fn guardar_al_abrir(m: AlAbrir) -> bool {
 }
 
 pub fn idioma() -> Idioma {
-    match leer::<u32>(IDIOMA) {
-        Some(1) => Idioma::Espanol,
-        Some(2) => Idioma::Ingles,
-        _ => Idioma::Automatico,
-    }
+    Idioma::desde_valor(leer::<u32>(IDIOMA).unwrap_or(Idioma::Automatico as u32))
 }
 
 pub fn guardar_idioma(i: Idioma) -> bool {

@@ -1,6 +1,6 @@
 //! Menú del clic derecho: lo poco que se puede elegir en Zas, sin ventana de opciones.
 
-use crate::idioma::{Idioma, textos};
+use crate::idioma::{self, Idioma, textos};
 use crate::preferencias::{AlAbrir, Aspecto};
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -89,14 +89,8 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     renglon(menu, t.efecto, e.efecto, Accion::AlternarEfecto)?;
     let s = submenu(t.idioma)?;
-    // Cada idioma con su propio nombre: así lo encuentra quien no entiende el actual.
-    let idiomas = [
-        (t.idioma_automatico, Idioma::Automatico),
-        ("Español", Idioma::Espanol),
-        ("English", Idioma::Ingles),
-    ];
-    for (texto, i) in idiomas {
-        renglon(s, texto, e.idioma == i, Accion::Idioma(i))?;
+    for i in Idioma::OPCIONES {
+        renglon(s, idioma::nombre(i), e.idioma == i, Accion::Idioma(i))?;
     }
     separar()?;
     renglon(menu, t.cerrar, false, Accion::Cerrar)?;

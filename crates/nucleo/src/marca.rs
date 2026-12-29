@@ -10,6 +10,8 @@ const ESPERA: f64 = 0.35;
 const DURACION: f64 = 0.68;
 /// Lo que tarda todo, con la espera.
 pub const TOTAL: f64 = ESPERA + DURACION;
+/// Duración del fundido de entrada, como `zas-fade-in` del SVG.
+pub const APARICION: f64 = 0.4;
 
 /// Posición de las piezas en un instante, en unidades del dibujo.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +29,17 @@ type Curva = (f64, f64, f64, f64);
 const LINEAL: Curva = (0.0, 0.0, 1.0, 1.0);
 const SUAVE: Curva = (0.42, 0.0, 0.58, 1.0);
 const FRENADA: Curva = (0.0, 0.0, 0.58, 1.0);
+
+/// Opacidad de entrada: de 0 a 1 con la curva `ease-out` del SVG.
+pub fn opacidad(segundos: f64) -> f64 {
+    if segundos <= 0.0 {
+        return 0.0;
+    }
+    if segundos >= APARICION {
+        return 1.0;
+    }
+    bezier(FRENADA, segundos / APARICION)
+}
 
 /// `None` cuando la animación ya terminó.
 pub fn pose(segundos: f64) -> Option<Pose> {
@@ -103,6 +116,16 @@ mod pruebas {
         let fin = pose(ESPERA + DURACION * 0.99999).unwrap();
         assert!(fin.punto_x.abs() < 0.01 && fin.letra_x.abs() < 0.01);
         assert_eq!(pose(ESPERA + DURACION), None);
+    }
+
+    #[test]
+    fn la_aparicion_va_de_cero_a_uno() {
+        assert_eq!(opacidad(0.0), 0.0);
+        assert_eq!(opacidad(APARICION), 1.0);
+        assert_eq!(opacidad(APARICION + 1.0), 1.0);
+        let medio = opacidad(APARICION * 0.5);
+        assert!(medio > 0.0 && medio < 1.0);
+        assert!(opacidad(0.3) > opacidad(0.1));
     }
 
     #[test]
