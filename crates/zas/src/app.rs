@@ -5,7 +5,7 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ventana::{self, Buzon};
-use crate::{adelanto, apertura, dinamico, gdi};
+use crate::{adelanto, apertura, dinamico, gdi, keymap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -362,7 +362,6 @@ impl App {
                     self.vista = Vista::nueva_con_auto(
                         self.tamano,
                         foto.original,
-                        preferencias::auto_zoom(),
                         preferencias::auto_zoom_threshold() as f64,
                     );
                     ventana::titular(self.hwnd, &ruta);
@@ -599,7 +598,6 @@ impl App {
             self.vista = Vista::nueva_con_auto(
                 self.tamano,
                 m.foto.original,
-                preferencias::auto_zoom(),
                 preferencias::auto_zoom_threshold() as f64,
             );
         }
@@ -624,8 +622,14 @@ impl App {
         self.escalar(1.0, punto);
     }
 
-    pub fn alternar_escala(&mut self, punto: (f64, f64)) {
-        if self.vista.esta_ajustada() { self.escala_real(Some(punto)) } else { self.ajustar() }
+    pub fn alternar_escala(&mut self, punto: Option<(f64, f64)>) {
+        let centro = (self.tamano.0 as f64 / 2.0, self.tamano.1 as f64 / 2.0);
+        let anchor = punto.unwrap_or(centro);
+        if self.vista.esta_ajustada() {
+            self.escala_real(Some(anchor))
+        } else {
+            self.ajustar()
+        }
     }
 
     pub fn ajustar(&mut self) {
@@ -1022,7 +1026,7 @@ impl App {
         }
         self.cargador.adelantar_vecinas();
         dinamico::aceptar_arrastre(self.hwnd);
-        if preferencias::error_config().is_some() {
+        if preferencias::error_config().is_some() || keymap::error().is_some() {
             self.rotular_por(textos().config_invalida.into(), DURACION_AVISO);
         } else if self.galeria.is_some() && preferencias::estrenar() {
             self.rotular_por(textos().aviso_menu.into(), DURACION_AVISO);

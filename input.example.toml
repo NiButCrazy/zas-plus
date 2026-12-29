@@ -1,0 +1,31 @@
+# Zas 快捷键配置
+# 默认位置：%APPDATA%\Zas\input.toml（与 config.toml 同目录）
+# 格式：快捷键 函数 [参数]
+# 修改后重新打开 Zas 生效；本文件采用 mpv 风格的逐行格式，不是 TOML 表结构。
+# 文件中未出现的快捷键将不再绑定；重复的快捷键以后出现的为准。
+
+ESC quit                         # 退出 Zas
+Ctrl+O open                      # 打开文件选择对话框
+F fullscreen                     # 切换全屏/窗口
+F11 fullscreen                   # 切换全屏/窗口
+RIGHT move 1                     # 下一张
+PAGEDOWN move 1                  # 下一张
+SPACE move 1                     # 下一张
+LEFT move -1                     # 上一张
+PAGEUP move -1                   # 上一张
+BACKSPACE move -1                # 上一张
+MOUSE_BACK move -1               # 鼠标后退侧键：上一张
+MOUSE_FORWARD move 1             # 鼠标前进侧键：下一张
+MOUSE_DOUBLE toggle_scale        # 鼠标左键双击：自动适应视图与 100% 切换
+MOUSE_RIGHT menu                 # 鼠标右键：打开菜单
+WHEEL_UP zoom 1                  # 滚轮向上：放大
+WHEEL_DOWN zoom -1               # 滚轮向下：缩小
+HOME first                       # 第一张
+END last                         # 最后一张
++ zoom 1                         # 放大
+= zoom 1                         # 放大
+- zoom -1                        # 缩小
+R rotate                         # 顺时针旋转 90 度
+0 fit                            # 回到自动适应视图
+1 actual_size                    # 100% 原始大小
+ENTER open_welcome               # 欢迎页按 Enter 打开文件

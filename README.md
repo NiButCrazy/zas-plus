@@ -68,11 +68,19 @@
 - 配置文件不存在时，首次启动会自动创建默认的 `config.toml`；配置文件解析失败时回退默认设置并在界面提示，不会阻止启动。
 - 右键菜单保留窗口、背景、透明度、语言等即时操作，但只影响当前会话；旧版菜单中的“打开方式”和“开屏动画”设置改由配置文件控制。
 - 右键菜单新增「设置」：使用系统默认程序打开当前使用的 `config.toml`；`--config` 指定的文件不存在时会先按默认模板创建，`--no-config` 时不打开并提示。
-- 命令行支持 `--reset`：将 `config.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 下保存的窗口状态（以及旧版设置值），执行后直接退出，不打开窗口。
+- 命令行支持 `--reset`：将 `config.toml`、`input.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 下保存的窗口状态（以及旧版设置值），执行后直接退出，不打开窗口。
 - 示例配置见仓库根目录的 `config.example.toml`。
 - `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时为梯度式缩放。
-- `auto_zoom`（默认 `true`）：是否根据图片尺寸自动放大小图。
-- `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放。
+- `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放；设为 `0` 表示关闭自动缩放。
+
+#### 快捷键配置
+
+- 默认路径：`%APPDATA%\Zas\input.toml`（与 `config.toml` 同目录）；文件不存在时首次启动会自动创建默认模板。
+- 采用类似 mpv `input.conf` 的逐行格式（虽然扩展名是 `.toml`，但内容不是 TOML 表结构）：每行 `快捷键 函数 [参数]`，支持 `#` 注释；同一快捷键后出现的绑定覆盖前面的；文件中没有出现的快捷键不再绑定。
+- 示例配置见仓库根目录的 `input.example.toml`，默认模板与原有硬编码快捷键行为一致。
+- 命令：`quit`、`open`、`fullscreen`、`move <整数>`、`first`、`last`、`zoom <数值>`、`rotate`、`fit`、`actual_size`、`toggle_scale`、`menu`、`open_welcome`。
+- 按键支持字母、数字、方向键、`ESC`、`ENTER`、`SPACE`、`HOME`、`END`、`PAGEUP`、`PAGEDOWN`、`BACKSPACE`、`F1`~`F24`、`+`/`-`、鼠标侧键 `MOUSE_BACK`/`MOUSE_FORWARD`、鼠标双击 `MOUSE_DOUBLE`、鼠标右键 `MOUSE_RIGHT`、滚轮 `WHEEL_UP`/`WHEEL_DOWN`，以及 `Ctrl+`、`Alt+`、`Shift+` 修饰键。
+- 写错的快捷键或函数行会被忽略，并在启动时提示配置无效；其余有效行仍会生效。
 
 #### 注册表状态
 
@@ -82,7 +90,7 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom`、`auto_zoom_threshold`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 

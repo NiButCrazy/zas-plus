@@ -30,6 +30,8 @@ mod gpu;
 #[cfg(windows)]
 mod idioma;
 #[cfg(windows)]
+mod keymap;
+#[cfg(windows)]
 mod menu;
 #[cfg(windows)]
 mod preferencias;

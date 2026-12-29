@@ -78,9 +78,7 @@ pub struct Config {
     pub efecto: bool,
     /// 是否启用缩放过渡动画，默认开启。
     pub zoom_animation: bool,
-    /// 是否自动放大小图，默认开启。
-    pub auto_zoom: bool,
-    /// 自动缩放的图片长边阈值，默认 512px。
+    /// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
     pub auto_zoom_threshold: u32,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
@@ -92,7 +90,6 @@ impl Default for Config {
             idioma: Idioma::Automatico,
             efecto: false,
             zoom_animation: true,
-            auto_zoom: true,
             auto_zoom_threshold: 512,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
@@ -200,9 +197,6 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("zoom_animation").and_then(|v| v.as_bool()) {
         c.zoom_animation = v;
     }
-    if let Some(v) = tabla.get("auto_zoom").and_then(|v| v.as_bool()) {
-        c.auto_zoom = v;
-    }
     if let Some(v) = tabla.get("auto_zoom_threshold").and_then(|v| v.as_integer()) {
         c.auto_zoom_threshold = v.clamp(0, u32::MAX as i64) as u32;
     }
@@ -259,12 +253,7 @@ pub fn zoom_animation() -> bool {
     config().zoom_animation
 }
 
-/// 是否自动放大小图。
-pub fn auto_zoom() -> bool {
-    config().auto_zoom
-}
-
-/// 自动缩放的图片长边阈值，默认 512px。
+/// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
 pub fn auto_zoom_threshold() -> u32 {
     config().auto_zoom_threshold
 }
@@ -400,7 +389,6 @@ mod pruebas {
             open_mode = "window"
             opening_effect = true
             zoom_animation = false
-            auto_zoom = false
             auto_zoom_threshold = 768
             [background]
             color = "#112233"
@@ -412,7 +400,6 @@ mod pruebas {
         assert_eq!(c.al_abrir, AlAbrir::Ventana);
         assert!(c.efecto);
         assert!(!c.zoom_animation);
-        assert!(!c.auto_zoom);
         assert_eq!(c.auto_zoom_threshold, 768);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);

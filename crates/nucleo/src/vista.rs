@@ -11,25 +11,21 @@ pub struct Vista {
     /// Dónde cae la esquina superior izquierda de la foto.
     origen: (f64, f64),
     ajustada: bool,
-    /// 是否根据图片尺寸自动放大小图。
-    auto_zoom: bool,
-    /// 自动缩放的长边阈值及目标尺寸。
+    /// 自动缩放的长边阈值及目标尺寸；为 0 时关闭自动缩放。
     auto_zoom_threshold: f64,
 }
 
 const ESCALA_MAXIMA: f64 = 32.0;
-const DEFAULT_AUTO_ZOOM_THRESHOLD: f64 = 512.0;
 
 impl Vista {
     pub fn nueva(ventana: (usize, usize), foto: (usize, usize)) -> Self {
-        Self::nueva_con_auto(ventana, foto, false, DEFAULT_AUTO_ZOOM_THRESHOLD)
+        Self::nueva_con_auto(ventana, foto, 0.0)
     }
 
-    /// 创建设图视图；`auto_zoom` 开启时，长边小于阈值的图片会放大到阈值。
+    /// 创建设图视图；长边小于 `auto_zoom_threshold` 的图片会放大到阈值。
     pub fn nueva_con_auto(
         ventana: (usize, usize),
         foto: (usize, usize),
-        auto_zoom: bool,
         auto_zoom_threshold: f64,
     ) -> Self {
         let mut view = Self {
@@ -38,7 +34,6 @@ impl Vista {
             escala: 1.0,
             origen: (0.0, 0.0),
             ajustada: true,
-            auto_zoom,
             auto_zoom_threshold: auto_zoom_threshold.max(0.0),
         };
         view.ajustar();
@@ -121,7 +116,6 @@ impl Vista {
                 anchor_y - (anchor_y - self.origen.1) * factor,
             ),
             ajustada: false,
-            auto_zoom: self.auto_zoom,
             auto_zoom_threshold: self.auto_zoom_threshold,
         };
         view.acomodar();
@@ -145,7 +139,7 @@ impl Vista {
     /// 自动适应视图的缩放比例；普通大图仍按完整适应窗口处理。
     fn escala_auto(&self) -> f64 {
         let minima = self.escala_ajustada();
-        if !self.auto_zoom {
+        if self.auto_zoom_threshold <= 0.0 {
             return minima;
         }
         // 长边达到阈值时跳过自动缩放，保持正常的窗口适应显示。
@@ -241,36 +235,36 @@ mod pruebas {
 
     #[test]
     fn auto_zoom_enlarges_small_images() {
-        let view = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 512.0);
+        let view = Vista::nueva_con_auto((1920, 1080), (16, 16), 512.0);
         assert_eq!(view.escala(), 32.0);
         assert!(view.esta_ajustada());
         assert_eq!(view.rectangulo(), (704.0, 284.0, 512.0, 512.0));
-        let medium = Vista::nueva_con_auto((1920, 1080), (256, 256), true, 512.0);
+        let medium = Vista::nueva_con_auto((1920, 1080), (256, 256), 512.0);
         assert_eq!(medium.escala(), 2.0);
-        let normal = Vista::nueva_con_auto((1920, 1080), (800, 800), true, 512.0);
+        let normal = Vista::nueva_con_auto((1920, 1080), (800, 800), 512.0);
         assert_eq!(normal.escala(), 1.0);
-        let wide = Vista::nueva_con_auto((1920, 1080), (400, 300), true, 512.0);
+        let wide = Vista::nueva_con_auto((1920, 1080), (400, 300), 512.0);
         assert_eq!(wide.escala(), 1.28);
         assert_eq!(wide.rectangulo(), (704.0, 348.0, 512.0, 384.0));
-        let custom = Vista::nueva_con_auto((1920, 1080), (400, 300), true, 1000.0);
+        let custom = Vista::nueva_con_auto((1920, 1080), (400, 300), 1000.0);
         assert_eq!(custom.escala(), 2.5);
         assert_eq!(custom.rectangulo(), (460.0, 165.0, 1000.0, 750.0));
     }
 
     #[test]
     fn auto_zoom_respects_window_and_max_scale() {
-        let small_window = Vista::nueva_con_auto((300, 300), (16, 16), true, 512.0);
+        let small_window = Vista::nueva_con_auto((300, 300), (16, 16), 512.0);
         assert_eq!(small_window.escala(), 18.75);
         assert_eq!(small_window.rectangulo(), (0.0, 0.0, 300.0, 300.0));
-        let tiny = Vista::nueva_con_auto((1920, 1080), (8, 8), true, 512.0);
+        let tiny = Vista::nueva_con_auto((1920, 1080), (8, 8), 512.0);
         assert_eq!(tiny.escala(), ESCALA_MAXIMA);
-        let disabled = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 0.0);
+        let disabled = Vista::nueva_con_auto((1920, 1080), (16, 16), 0.0);
         assert_eq!(disabled.escala(), 1.0);
     }
 
     #[test]
     fn auto_zoom_allows_zoom_out_to_100_percent() {
-        let mut view = Vista::nueva_con_auto((1920, 1080), (16, 16), true, 512.0);
+        let mut view = Vista::nueva_con_auto((1920, 1080), (16, 16), 512.0);
         view.escalar_en((960.0, 540.0), 1.0);
         assert_eq!(view.escala(), 1.0);
         assert!(!view.esta_ajustada());

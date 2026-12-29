@@ -3,6 +3,7 @@
 use crate::adelanto;
 use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
+use crate::keymap::{self, Action as KeyAction};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, Aspecto, Lugar};
 use crate::tiempos::marcar;
@@ -105,6 +106,7 @@ fn politica(cual: PROCESS_MITIGATION_POLICY, valor: u32) {
 pub fn ejecutar() {
     if std::env::args_os().skip(1).any(|a| a.to_str() == Some("--reset")) {
         preferencias::restablecer();
+        keymap::restablecer();
         return;
     }
     marcar("inicio");
@@ -201,9 +203,11 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     }
     if medicion {
         preferencias::iniciar(None, true);
+        keymap::iniciar(None, true);
         return o; // como recién instalado, salvo lo que se quiera medir
     }
     preferencias::iniciar(ruta_config.as_deref(), sin_config);
+    keymap::iniciar(ruta_config.as_deref(), sin_config);
     o.en_ventana = preferencias::abrir_en_ventana();
     o.aspecto = preferencias::aspecto();
     let dura = efecto.or_else(|| preferencias::efecto().then_some(apertura::DURACION));
@@ -447,16 +451,46 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             con_app(|a| a.vencio(wp.0))
         }
         WM_KEYDOWN => tecla(hwnd, VIRTUAL_KEY(wp.0 as u16), lp.0 & (1 << 30) != 0),
+        WM_SYSKEYDOWN => tecla(hwnd, VIRTUAL_KEY(wp.0 as u16), lp.0 & (1 << 30) != 0),
         WM_MOUSEWHEEL => {
-            // La rueda informa la posición en la pantalla, no en la ventana.
-            let mut p = POINT { x: punto.0, y: punto.1 };
-            unsafe { _ = ScreenToClient(hwnd, &mut p) };
-            let pasos = (wp.0 >> 16) as i16 as f64 / WHEEL_DELTA as f64;
-            con_app(|a| a.zoom(pasos, Some((p.x as f64, p.y as f64))))
+            let delta = (wp.0 >> 16) as i16;
+            if delta == 0 {
+                return LRESULT(0);
+            }
+            let button = if delta > 0 {
+                keymap::MouseButton::WheelUp
+            } else {
+                keymap::MouseButton::WheelDown
+            };
+            let (ctrl, alt, shift) = pressed_modifiers();
+            match keymap::action_for_mouse(button, ctrl, alt, shift) {
+                Some(action) => {
+                    // La rueda informa la posición en la pantalla, no en la ventana.
+                    let mut p = POINT { x: punto.0, y: punto.1 };
+                    unsafe { _ = ScreenToClient(hwnd, &mut p) };
+                    let factor = (delta as f64).abs() / WHEEL_DELTA as f64;
+                    ejecutar_atajo(
+                        hwnd,
+                        action,
+                        false,
+                        Some((p.x as f64, p.y as f64)),
+                        factor,
+                    )
+                }
+                None => Some(()),
+            }
         }
         WM_XBUTTONDOWN => {
-            let pasos = if (wp.0 >> 16) as u16 == XBUTTON1 { -1 } else { 1 };
-            con_app(|a| a.mover(pasos, false))
+            let button = if (wp.0 >> 16) as u16 == XBUTTON1 {
+                keymap::MouseButton::Back
+            } else {
+                keymap::MouseButton::Forward
+            };
+            let (ctrl, alt, shift) = pressed_modifiers();
+            match keymap::action_for_mouse(button, ctrl, alt, shift) {
+                Some(action) => ejecutar_atajo(hwnd, action, false, None, 1.0),
+                None => Some(()),
+            }
         }
         WM_LBUTTONDOWN => {
             let completa = a_pantalla_completa(hwnd);
@@ -505,7 +539,23 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
             Some(())
         }
-        WM_CONTEXTMENU => abrir_menu(hwnd, punto),
+        WM_CONTEXTMENU => {
+            let (ctrl, alt, shift) = pressed_modifiers();
+            match keymap::action_for_mouse(keymap::MouseButton::Right, ctrl, alt, shift) {
+                Some(KeyAction::Menu) => abrir_menu(hwnd, punto),
+                Some(action) => {
+                    let client_point = if punto == (-1, -1) {
+                        None
+                    } else {
+                        let mut p = POINT { x: punto.0, y: punto.1 };
+                        unsafe { _ = ScreenToClient(hwnd, &mut p) };
+                        Some((p.x as f64, p.y as f64))
+                    };
+                    ejecutar_atajo(hwnd, action, false, client_point, 1.0)
+                }
+                None => Some(()),
+            }
+        }
         WM_CAPTURECHANGED => {
             ARRASTRE.set(None);
             Some(())
@@ -516,7 +566,13 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         {
             Some(())
         }
-        WM_LBUTTONDBLCLK => con_app(|a| a.alternar_escala(en_foto)),
+        WM_LBUTTONDBLCLK => {
+            let (ctrl, alt, shift) = pressed_modifiers();
+            match keymap::action_for_mouse(keymap::MouseButton::Double, ctrl, alt, shift) {
+                Some(action) => ejecutar_atajo(hwnd, action, false, Some(en_foto), 1.0),
+                None => Some(()),
+            }
+        }
         WM_DROPFILES => {
             if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
                 con_app(|a| a.abrir(ruta));
@@ -552,35 +608,69 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     if atendido.is_some() { LRESULT(0) } else { unsafe { DefWindowProcW(hwnd, msg, wp, lp) } }
 }
 
+fn pressed_modifiers() -> (bool, bool, bool) {
+    let key_down = |key: VIRTUAL_KEY| unsafe { GetKeyState(key.0 as i32) } < 0;
+    (key_down(VK_CONTROL), key_down(VK_MENU), key_down(VK_SHIFT))
+}
+
 fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
-    let ctrl = unsafe { GetKeyState(VK_CONTROL.0 as i32) } < 0;
-    match vk {
-        VK_ESCAPE => {
+    let (ctrl, alt, shift) = pressed_modifiers();
+    let action = keymap::action_for(vk, ctrl, alt, shift)?;
+    ejecutar_atajo(hwnd, action, repetida, None, 1.0)
+}
+
+fn ejecutar_atajo(
+    hwnd: HWND,
+    action: KeyAction,
+    repetida: bool,
+    punto: Option<(f64, f64)>,
+    factor: f64,
+) -> Option<()> {
+    match action {
+        KeyAction::Quit => {
             unsafe { _ = DestroyWindow(hwnd) };
             Some(())
         }
-        VK_O if ctrl => {
+        KeyAction::Open => {
             elegir(hwnd);
             Some(())
         }
-        VK_F | VK_F11 if !repetida => {
+        KeyAction::Fullscreen => {
+            if repetida {
+                return None;
+            }
             alternar_pantalla_completa(hwnd);
             Some(())
         }
-        VK_RIGHT | VK_NEXT | VK_SPACE => con_app(|a| a.mover(1, repetida)),
-        VK_LEFT | VK_PRIOR | VK_BACK => con_app(|a| a.mover(-1, repetida)),
-        VK_HOME => con_app(|a| a.ir_al_extremo(false)),
-        VK_END => con_app(|a| a.ir_al_extremo(true)),
-        VK_ADD | VK_OEM_PLUS => con_app(|a| a.zoom(1.0, None)),
-        VK_SUBTRACT | VK_OEM_MINUS => con_app(|a| a.zoom(-1.0, None)),
-        VK_R if !repetida && !ctrl => con_app(App::girar),
-        VK_0 | VK_NUMPAD0 => con_app(App::ajustar),
-        VK_1 | VK_NUMPAD1 => con_app(|a| a.escala_real(None)),
-        VK_RETURN if con_app(|a| a.en_bienvenida()) == Some(true) => {
-            elegir(hwnd);
-            Some(())
+        KeyAction::Move(steps) => {
+            let scaled = if factor == 1.0 {
+                steps
+            } else {
+                (steps as f64 * factor).round() as isize
+            };
+            con_app(|a| a.mover(scaled, repetida))
         }
-        _ => None,
+        KeyAction::First => con_app(|a| a.ir_al_extremo(false)),
+        KeyAction::Last => con_app(|a| a.ir_al_extremo(true)),
+        KeyAction::Zoom(steps) => con_app(|a| a.zoom(steps * factor, punto)),
+        KeyAction::Rotate => {
+            if repetida {
+                return None;
+            }
+            con_app(App::girar)
+        }
+        KeyAction::Fit => con_app(App::ajustar),
+        KeyAction::ActualSize => con_app(|a| a.escala_real(None)),
+        KeyAction::ToggleScale => con_app(|a| a.alternar_escala(punto)),
+        KeyAction::Menu => abrir_menu(hwnd, (-1, -1)),
+        KeyAction::OpenWelcome => {
+            if con_app(|a| a.en_bienvenida()) == Some(true) {
+                elegir(hwnd);
+                Some(())
+            } else {
+                None
+            }
+        }
     }
 }
 
