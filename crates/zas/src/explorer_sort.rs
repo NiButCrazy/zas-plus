@@ -27,7 +27,11 @@ const MAX_SORT_COLUMNS: i32 = 16;
 const MAX_STREAM_BYTES: usize = 4096;
 
 const FMTID_SHELL: GUID = GUID::from_u128(0xB725F130_47EF_101A_A5F1_02608C9EEBAC);
+const FMTID_ITEM_DATE: GUID = GUID::from_u128(0xF7DB74B4_4287_4103_AFBA_F1B13DCD75CF);
 const FMTID_LEGACY_SUMMARY: GUID = GUID::from_u128(0xF29F85E0_4FF9_1068_AB91_08002B27B3D9);
+const FMTID_PHOTO: GUID = GUID::from_u128(0x14B81DA1_0135_4D31_96D9_6CBFC9671A99);
+const FMTID_IMAGE: GUID = GUID::from_u128(0x6444048F_4C8B_11D1_8B70_080036B11A03);
+const FMTID_RATING: GUID = GUID::from_u128(0x64440492_4C8B_11D1_8B70_080036B11A03);
 
 const BAG_GENERIC: &str = "Shell\\{5C4F28B5-F869-4E84-8E60-F11DB97C5CC7}";
 const BAG_DOCUMENTS: &str = "Shell\\{7D49D726-3C21-4F05-99AA-FDC2C9474656}";
@@ -87,14 +91,32 @@ fn normalize_path(path: &Path) -> String {
 fn column_from_parts(fmtid: GUID, pid: u32) -> Option<SortColumn> {
     if fmtid == FMTID_SHELL {
         return match pid {
+            4 => Some(SortColumn::Type),
             10 => Some(SortColumn::Name),
             12 => Some(SortColumn::Size),
+            14 => Some(SortColumn::Modified),
+            15 => Some(SortColumn::Created),
+            _ => None,
+        };
+    }
+    if fmtid == FMTID_ITEM_DATE && pid == 100 {
+        return Some(SortColumn::ItemDate);
+    }
+    if fmtid == FMTID_LEGACY_SUMMARY {
+        return match pid {
+            5 => Some(SortColumn::Keywords),
             14 => Some(SortColumn::Modified),
             _ => None,
         };
     }
-    if fmtid == FMTID_LEGACY_SUMMARY && pid == 14 {
-        return Some(SortColumn::Modified);
+    if fmtid == FMTID_PHOTO && pid == 36867 {
+        return Some(SortColumn::DateTaken);
+    }
+    if fmtid == FMTID_IMAGE && pid == 13 {
+        return Some(SortColumn::Dimensions);
+    }
+    if fmtid == FMTID_RATING && pid == 9 {
+        return Some(SortColumn::Rating);
     }
     None
 }
@@ -341,6 +363,38 @@ mod pruebas {
             vec![
                 SortCriterion { column: SortColumn::Modified, descending: true },
                 SortCriterion { column: SortColumn::Name, descending: false },
+            ]
+        );
+
+        let data = stream_for(&[
+            (FMTID_ITEM_DATE, 100, -1),
+            (FMTID_SHELL, 4, 1),
+            (FMTID_SHELL, 15, -1),
+        ]);
+        let criteria = parse_sort_stream(&data).unwrap();
+        assert_eq!(
+            criteria,
+            vec![
+                SortCriterion { column: SortColumn::ItemDate, descending: true },
+                SortCriterion { column: SortColumn::Type, descending: false },
+                SortCriterion { column: SortColumn::Created, descending: true },
+            ]
+        );
+
+        let data = stream_for(&[
+            (FMTID_LEGACY_SUMMARY, 5, 1),
+            (FMTID_PHOTO, 36867, -1),
+            (FMTID_IMAGE, 13, 1),
+            (FMTID_RATING, 9, -1),
+        ]);
+        let criteria = parse_sort_stream(&data).unwrap();
+        assert_eq!(
+            criteria,
+            vec![
+                SortCriterion { column: SortColumn::Keywords, descending: false },
+                SortCriterion { column: SortColumn::DateTaken, descending: true },
+                SortCriterion { column: SortColumn::Dimensions, descending: false },
+                SortCriterion { column: SortColumn::Rating, descending: true },
             ]
         );
     }

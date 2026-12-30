@@ -1,9 +1,15 @@
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
-use windows::Win32::UI::Shell::StrCmpLogicalW;
+use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
+use windows::Win32::UI::Shell::{
+    SHFILEINFOW, SHGFI_TYPENAME, SHGFI_USEFILEATTRIBUTES, SHGetFileInfoW, StrCmpLogicalW,
+};
 use windows::core::PCWSTR;
+
+use crate::shell_props::{ShellNeeds, ShellPropertyReader, ShellSortValues};
 
 pub const EXTENSIONES: [&str; 13] = [
     "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "heic", "heif", "hif", "avif", "svg",
@@ -27,8 +33,20 @@ pub enum SortMode {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SortColumn {
     Name,
+    Type,
     Size,
     Modified,
+    Created,
+    /// 资源管理器的“日期”（System.ItemDate）：图片优先拍摄时间，否则取创建/修改中较早者。
+    ItemDate,
+    /// 资源管理器的“标记”（System.Keywords），多值文本按显示顺序拼接后自然比较。
+    Keywords,
+    /// 资源管理器的“拍摄日期”（System.Photo.DateTaken）。
+    DateTaken,
+    /// 资源管理器的“分辨率”（System.Image.Dimensions）。
+    Dimensions,
+    /// 资源管理器的“分级”（System.Rating）。
+    Rating,
 }
 
 /// 单列排序条件。
@@ -70,12 +88,14 @@ impl Default for SortSpec {
 pub struct Galeria {
     rutas: Vec<PathBuf>,
     actual: usize,
+    /// 目录枚举或上一次兜底取得的基础元数据；切换排序时优先复用，避免重复读盘。
+    metas: HashMap<PathBuf, CachedMeta>,
 }
 
 impl Galeria {
     /// Solo la foto abierta, hasta que se termine de leer la carpeta.
     pub fn de_una(ruta: PathBuf) -> Self {
-        Self { rutas: vec![ruta], actual: 0 }
+        Self { rutas: vec![ruta], actual: 0, metas: HashMap::new() }
     }
 
     /// Lee la carpeta de `ruta` con el orden predeterminado. Si no se puede, queda la foto sola.
@@ -85,7 +105,10 @@ impl Galeria {
 
     /// 按指定排序条件读取文件夹，并保持当前打开的图片为选中项。
     pub fn from_folder_with_sort(ruta: &Path, sort_spec: &SortSpec) -> Self {
-        let load_metadata = needs_metadata(sort_spec);
+        let needs = SortNeeds::for_spec(sort_spec);
+        let shell_reader = needs.shell.any().then(ShellPropertyReader::new);
+        let mut metas = HashMap::new();
+        let mut type_cache = TypeNameCache::default();
         let mut entries: Vec<Entry> = Vec::new();
         if let Some(read_dir) = ruta.parent().and_then(|c| std::fs::read_dir(c).ok()) {
             for dir_entry in read_dir.flatten() {
@@ -95,26 +118,47 @@ impl Galeria {
                 }
                 // Windows 下 DirEntry::metadata 直接复用 FindNextFileW 返回的 WIN32_FIND_DATAW，
                 // 不会再次打开文件，省掉每张图一次 CreateFileW / GetFileInformationByHandle。
-                entries.push(Entry::from_dir_entry(&dir_entry, path, load_metadata));
+                let mut cached = CachedMeta::from_metadata(dir_entry.metadata().ok());
+                Entry::prepare_cached(&path, &mut cached, needs, shell_reader.as_ref());
+                let entry = Entry::from_cached(path.clone(), &cached, needs, &mut type_cache);
+                metas.insert(path, cached);
+                entries.push(entry);
             }
         }
         // El archivo abierto entra siempre, aunque tenga una extensión rara.
         if !entries.iter().any(|e| e.path == ruta) {
-            entries.push(Entry::from_path(ruta.to_path_buf(), load_metadata));
+            let mut cached = CachedMeta::from_path(ruta);
+            Entry::prepare_cached(ruta, &mut cached, needs, shell_reader.as_ref());
+            let entry = Entry::from_cached(ruta.to_path_buf(), &cached, needs, &mut type_cache);
+            metas.insert(ruta.to_path_buf(), cached);
+            entries.push(entry);
         }
         sort_entries(&mut entries, sort_spec);
         let rutas: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
         let actual = rutas.iter().position(|p| p == ruta).unwrap_or(0);
-        Self { rutas, actual }
+        Self { rutas, actual, metas }
     }
 
     /// 仅对当前图库重新排序，不重新枚举目录，并保留当前图片。
     pub fn reorder(&mut self, sort_spec: &SortSpec) {
-        let load_metadata = needs_metadata(sort_spec);
+        let needs = SortNeeds::for_spec(sort_spec);
+        let shell_reader = needs.shell.any().then(ShellPropertyReader::new);
+        let mut type_cache = TypeNameCache::default();
         let actual_path = self.actual().to_path_buf();
         let rutas = std::mem::take(&mut self.rutas);
-        let mut entries: Vec<Entry> =
-            rutas.into_iter().map(|path| Entry::from_path(path, load_metadata)).collect();
+        let mut entries: Vec<Entry> = Vec::with_capacity(rutas.len());
+        for path in rutas {
+            if !self.metas.contains_key(&path) {
+                let mut cached = CachedMeta::from_path(&path);
+                Entry::prepare_cached(&path, &mut cached, needs, shell_reader.as_ref());
+                self.metas.insert(path.clone(), cached);
+            } else if needs.shell.any() {
+                let cached = self.metas.get_mut(&path).expect("meta recién comprobada");
+                Entry::prepare_cached(&path, cached, needs, shell_reader.as_ref());
+            }
+            let cached = &self.metas[&path];
+            entries.push(Entry::from_cached(path.clone(), cached, needs, &mut type_cache));
+        }
         sort_entries(&mut entries, sort_spec);
         self.rutas = entries.into_iter().map(|e| e.path).collect();
         self.actual = self.rutas.iter().position(|p| p == &actual_path).unwrap_or(0);
@@ -194,33 +238,143 @@ impl Galeria {
     }
 }
 
-/// 排序时预先缓存的条目信息，避免每次比较都访问文件系统。
+/// 排序时使用的条目信息，避免每次比较都访问文件系统或 EXIF。
 struct Entry {
     path: PathBuf,
     /// 以 0 结尾的 UTF-16 文件名，供 StrCmpLogicalW 直接比较。
     name: Vec<u16>,
+    /// 以 0 结尾的 UTF-16 文件类型显示名（SHGetFileInfoW 返回的本地化名称）。
+    type_name: Vec<u16>,
     size: u64,
     modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+    item_date: Option<SystemTime>,
+    keywords: Option<Vec<u16>>,
+    date_taken: Option<SystemTime>,
+    dimensions: Option<Vec<u16>>,
+    rating: Option<u32>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct SortNeeds {
+    shell: ShellNeeds,
+    type_name: bool,
+}
+
+impl SortNeeds {
+    fn for_spec(sort_spec: &SortSpec) -> Self {
+        let criteria = if sort_spec.criteria.is_empty() {
+            &[DEFAULT_CRITERION][..]
+        } else {
+            sort_spec.criteria.as_slice()
+        };
+        let mut needs = Self::default();
+        for criterion in criteria {
+            match criterion.column {
+                SortColumn::ItemDate => needs.shell.item_date = true,
+                SortColumn::Keywords => needs.shell.keywords = true,
+                SortColumn::DateTaken => needs.shell.date_taken = true,
+                SortColumn::Dimensions => needs.shell.dimensions = true,
+                SortColumn::Rating => needs.shell.rating = true,
+                SortColumn::Type => needs.type_name = true,
+                _ => {}
+            }
+        }
+        needs
+    }
+}
+
+#[derive(Clone)]
+struct CachedMeta {
+    size: u64,
+    modified: Option<SystemTime>,
+    created: Option<SystemTime>,
+    /// None 表示尚未计算；Some 表示已经算过最终值。
+    item_date: Option<Option<SystemTime>>,
+    /// Shell 属性缓存；切换排序时复用，避免重复打开属性存储。
+    shell: ShellSortValues,
+}
+
+impl CachedMeta {
+    fn from_metadata(metadata: Option<std::fs::Metadata>) -> Self {
+        let Some(metadata) = metadata else {
+            return Self {
+                size: 0,
+                modified: None,
+                created: None,
+                item_date: None,
+                shell: ShellSortValues::default(),
+            };
+        };
+        Self {
+            size: metadata.len(),
+            modified: metadata.modified().ok(),
+            created: metadata.created().ok(),
+            item_date: None,
+            shell: ShellSortValues::default(),
+        }
+    }
+
+    fn from_path(path: &Path) -> Self {
+        Self::from_metadata(std::fs::metadata(path).ok())
+    }
+
+    fn ensure_shell(
+        &mut self,
+        path: &Path,
+        needs: SortNeeds,
+        reader: Option<&ShellPropertyReader>,
+    ) {
+        if needs.shell.any() {
+            if let Some(reader) = reader {
+                reader.fill(path, &mut self.shell, needs.shell);
+            } else {
+                self.shell.mark_missing(needs.shell);
+            }
+        }
+        if needs.shell.item_date && self.item_date.is_none() {
+            // 直接查询 Shell 的 System.ItemDate，确保与资源管理器（含 EXIF/XMP/IPTC 回退规则）一致。
+            let taken = self.shell.item_date.flatten();
+            let fallback = earliest(self.created, self.modified);
+            self.item_date = Some(taken.or(fallback));
+        }
+    }
+
+    fn item_date(&self) -> Option<SystemTime> {
+        self.item_date.flatten()
+    }
 }
 
 impl Entry {
-    fn from_dir_entry(dir_entry: &std::fs::DirEntry, path: PathBuf, load_metadata: bool) -> Self {
-        let (size, modified) = if load_metadata {
-            dir_entry.metadata().map_or((0, None), |m| (m.len(), m.modified().ok()))
-        } else {
-            (0, None)
-        };
-        Self { name: wide_file_name(&path), path, size, modified }
+    fn prepare_cached(
+        path: &Path,
+        cached: &mut CachedMeta,
+        needs: SortNeeds,
+        reader: Option<&ShellPropertyReader>,
+    ) {
+        cached.ensure_shell(path, needs, reader);
     }
 
-    /// 用于无法从目录枚举中拿到条目的兜底路径（例如扩展名特殊、目录读取失败）。
-    fn from_path(path: PathBuf, load_metadata: bool) -> Self {
-        let (size, modified) = if load_metadata {
-            std::fs::metadata(&path).map_or((0, None), |m| (m.len(), m.modified().ok()))
-        } else {
-            (0, None)
-        };
-        Self { name: wide_file_name(&path), path, size, modified }
+    fn from_cached(
+        path: PathBuf,
+        cached: &CachedMeta,
+        needs: SortNeeds,
+        type_cache: &mut TypeNameCache,
+    ) -> Self {
+        let type_name = if needs.type_name { type_cache.get(&path) } else { vec![0] };
+        Self {
+            name: wide_file_name(&path),
+            path,
+            type_name,
+            size: cached.size,
+            modified: cached.modified,
+            created: cached.created,
+            item_date: cached.item_date(),
+            keywords: cached.shell.keywords.clone().flatten(),
+            date_taken: cached.shell.date_taken.flatten(),
+            dimensions: cached.shell.dimensions.clone().flatten(),
+            rating: cached.shell.rating.flatten(),
+        }
     }
 }
 
@@ -232,28 +386,93 @@ fn wide_file_name(path: &Path) -> Vec<u16> {
         .collect()
 }
 
-/// 只有按大小或修改时间排序时才需要逐个读取文件元数据。
-fn needs_metadata(sort_spec: &SortSpec) -> bool {
-    sort_spec
-        .criteria
-        .iter()
-        .any(|criterion| matches!(criterion.column, SortColumn::Size | SortColumn::Modified))
+fn earliest(a: Option<SystemTime>, b: Option<SystemTime>) -> Option<SystemTime> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+/// 按扩展名缓存 Windows 资源管理器的类型显示名，避免每个文件都调用一次 Shell API。
+#[derive(Default)]
+struct TypeNameCache {
+    names: HashMap<String, Vec<u16>>,
+}
+
+impl TypeNameCache {
+    fn get(&mut self, path: &Path) -> Vec<u16> {
+        let extension = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if let Some(name) = self.names.get(&extension) {
+            return name.clone();
+        }
+        let name = file_type_name(&extension);
+        self.names.insert(extension, name.clone());
+        name
+    }
+}
+
+fn file_type_name(extension: &str) -> Vec<u16> {
+    let dummy = wide_null(&format!("file.{extension}"));
+    let mut info: SHFILEINFOW = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        SHGetFileInfoW(
+            PCWSTR(dummy.as_ptr()),
+            FILE_ATTRIBUTE_NORMAL,
+            Some(&mut info),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_TYPENAME | SHGFI_USEFILEATTRIBUTES,
+        )
+    };
+    if ok == 0 {
+        return vec![0];
+    }
+    let end = info.szTypeName.iter().position(|&c| c == 0).unwrap_or(info.szTypeName.len());
+    let mut name = info.szTypeName[..end].to_vec();
+    name.push(0);
+    name
+}
+
+fn wide_null(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 const DEFAULT_CRITERION: SortCriterion =
     SortCriterion { column: SortColumn::Name, descending: false };
 
+fn compare_wide(a: &[u16], b: &[u16]) -> Ordering {
+    let result = unsafe { StrCmpLogicalW(PCWSTR(a.as_ptr()), PCWSTR(b.as_ptr())) };
+    result.cmp(&0)
+}
+
+fn compare_optional_wide(a: Option<&[u16]>, b: Option<&[u16]>) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        (None, Some(_)) => Ordering::Less,
+        (Some(_), None) => Ordering::Greater,
+        (Some(a), Some(b)) => compare_wide(a, b),
+    }
+}
+
 fn compare_entries(a: &Entry, b: &Entry, criterion: &SortCriterion) -> Ordering {
     let ordering = match criterion.column {
-        SortColumn::Name => {
-            // StrCmpLogicalW 是资源管理器使用的自然排序比较器（如 img2 排在 img10 前）。
-            let result = unsafe {
-                StrCmpLogicalW(PCWSTR(a.name.as_ptr()), PCWSTR(b.name.as_ptr()))
-            };
-            result.cmp(&0)
-        }
+        SortColumn::Name => compare_wide(&a.name, &b.name),
+        SortColumn::Type => compare_wide(&a.type_name, &b.type_name),
         SortColumn::Size => a.size.cmp(&b.size),
         SortColumn::Modified => a.modified.cmp(&b.modified),
+        SortColumn::Created => a.created.cmp(&b.created),
+        SortColumn::ItemDate => a.item_date.cmp(&b.item_date),
+        SortColumn::Keywords => compare_optional_wide(a.keywords.as_deref(), b.keywords.as_deref()),
+        SortColumn::DateTaken => a.date_taken.cmp(&b.date_taken),
+        SortColumn::Dimensions => {
+            compare_optional_wide(a.dimensions.as_deref(), b.dimensions.as_deref())
+        }
+        SortColumn::Rating => a.rating.cmp(&b.rating),
     };
     if criterion.descending { ordering.reverse() } else { ordering }
 }
@@ -382,6 +601,134 @@ mod pruebas {
         assert_eq!(nombres(&g), ["a.png", "b.png", "c.png"]);
 
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sorts_by_item_date_with_earlier_file_time_fallback() {
+        use std::fs::OpenOptions;
+        use std::time::Duration;
+
+        let dir = std::env::temp_dir().join(format!("zas-galeria-fecha-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = dir.join("a.png");
+        let b = dir.join("b.png");
+        std::fs::write(&a, b"a").unwrap();
+        std::fs::write(&b, b"b").unwrap();
+        let now = SystemTime::now();
+        OpenOptions::new()
+            .write(true)
+            .open(&a)
+            .unwrap()
+            .set_modified(now - Duration::from_secs(300))
+            .unwrap();
+        OpenOptions::new().write(true).open(&b).unwrap().set_modified(now).unwrap();
+
+        let spec = SortSpec {
+            criteria: vec![SortCriterion { column: SortColumn::ItemDate, descending: true }],
+            reverse: false,
+        };
+        let mut g = Galeria::from_folder_with_sort(&a, &spec);
+        let nombres = |g: &Galeria| -> Vec<String> {
+            g.rutas
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        assert_eq!(nombres(&g), ["b.png", "a.png"]);
+        g.reorder(&SortSpec { reverse: true, ..spec });
+        assert_eq!(nombres(&g), ["a.png", "b.png"]);
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sorts_by_type_name_and_created_time() {
+        let dir = std::env::temp_dir().join(format!("zas-galeria-tipo-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["a.jpg", "b.png", "c.webp"] {
+            std::fs::write(dir.join(n), b"x").unwrap();
+        }
+        let type_spec = SortSpec {
+            criteria: vec![SortCriterion { column: SortColumn::Type, descending: false }],
+            reverse: false,
+        };
+        let g = Galeria::from_folder_with_sort(&dir.join("a.jpg"), &type_spec);
+        assert_eq!(g.rutas.len(), 3);
+        let png_name = file_type_name("png");
+        assert!(png_name.len() > 1 && png_name[0] != 0);
+
+        let created_spec = SortSpec {
+            criteria: vec![SortCriterion { column: SortColumn::Created, descending: true }],
+            reverse: false,
+        };
+        let g = Galeria::from_folder_with_sort(&dir.join("b.png"), &created_spec);
+        assert_eq!(g.rutas.len(), 3);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sorts_by_keywords_date_taken_dimensions_and_rating() {
+        use std::time::{Duration, UNIX_EPOCH};
+
+        let entry = |name: &str,
+                     keywords: Option<&str>,
+                     date_taken: Option<SystemTime>,
+                     dimensions: Option<&str>,
+                     rating: Option<u32>| Entry {
+            path: PathBuf::from(name),
+            name: wide_null(name),
+            type_name: vec![0],
+            size: 0,
+            modified: None,
+            created: None,
+            item_date: None,
+            keywords: keywords.map(wide_null),
+            date_taken,
+            dimensions: dimensions.map(wide_null),
+            rating,
+        };
+        let names = |entries: &[Entry]| -> Vec<String> {
+            entries
+                .iter()
+                .map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let sort_by = |column: SortColumn, descending: bool| -> Vec<Entry> {
+            let mut entries = vec![
+                entry(
+                    "c.png",
+                    Some("beta"),
+                    Some(UNIX_EPOCH + Duration::from_secs(30)),
+                    Some("3840 x 1870"),
+                    Some(99),
+                ),
+                entry(
+                    "a.png",
+                    None,
+                    None,
+                    Some("400 x 400"),
+                    None,
+                ),
+                entry(
+                    "b.png",
+                    Some("alpha"),
+                    Some(UNIX_EPOCH + Duration::from_secs(10)),
+                    Some("1202 x 676"),
+                    Some(25),
+                ),
+            ];
+            let spec = SortSpec {
+                criteria: vec![SortCriterion { column, descending }],
+                reverse: false,
+            };
+            sort_entries(&mut entries, &spec);
+            entries
+        };
+
+        assert_eq!(names(&sort_by(SortColumn::Keywords, false)), ["a.png", "b.png", "c.png"]);
+        assert_eq!(names(&sort_by(SortColumn::DateTaken, true)), ["c.png", "b.png", "a.png"]);
+        assert_eq!(names(&sort_by(SortColumn::Dimensions, false)), ["a.png", "b.png", "c.png"]);
+        assert_eq!(names(&sort_by(SortColumn::Rating, true)), ["c.png", "b.png", "a.png"]);
     }
 
     #[test]

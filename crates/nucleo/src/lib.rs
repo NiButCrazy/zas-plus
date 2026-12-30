@@ -9,6 +9,7 @@ mod foto;
 #[cfg(fuzzing)]
 pub mod fuzz;
 mod galeria;
+pub(crate) mod shell_props;
 mod jpeg;
 pub mod marca;
 mod orientacion;
