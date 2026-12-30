@@ -4,6 +4,10 @@ use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
+use crate::ui::{
+    Border as UiBorder, Button as UiButton, ButtonStyle, ButtonVisual, Color as UiColor,
+    Point as UiPoint, Rect as UiRect, Reveal, UiCommand, UiFrame,
+};
 use crate::ventana::{self, Buzon};
 use crate::{adelanto, apertura, dinamico, gdi, keymap};
 use std::path::{Path, PathBuf};
@@ -33,6 +37,8 @@ const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
 /// 缩放过渡动画时长。
 const ZOOM_DURATION: Duration = Duration::from_millis(150);
+/// 上一张/下一张按钮的命中区域扩张（逻辑像素）。
+const BUTTON_HIT_PADDING: f32 = 8.0;
 
 #[derive(Default)]
 pub struct Opciones {
@@ -110,6 +116,13 @@ pub struct App {
     opciones: Opciones,
     /// 当前会话使用的透明背景模式，不写入配置文件。
     alpha_mode: AlphaMode,
+    /// 当前会话是否循环查看图片列表（右键菜单临时开关）。
+    loop_gallery: bool,
+    /// 上一张/下一张按钮的显隐和交互状态。
+    previous_button: UiButton,
+    next_button: UiButton,
+    /// 最近一次点击按钮的时间，用于吞掉边界处紧接着到来的双击消息。
+    last_button_click: Option<Instant>,
     cargador: Cargador,
     galeria: Option<Galeria>,
     /// Movimiento pedido antes de terminar de leer la carpeta.
@@ -150,6 +163,8 @@ pub struct App {
     por_vaciar: bool,
     /// Texto y momento en que se va.
     rotulo: Option<(String, Instant)>,
+    /// 底部提示条的淡入淡出。
+    rotulo_reveal: Reveal,
     bienvenida: Option<Instant>,
     visible: bool,
     /// Windows ya la muestra, pero todavía no se ve: se está pintando la foto.
@@ -171,6 +186,10 @@ impl App {
             buzon,
             opciones,
             alpha_mode: AlphaMode::Checkerboard,
+            loop_gallery: preferencias::loop_gallery(),
+            previous_button: UiButton::new(UiPoint::new(-12.0, 0.0)),
+            next_button: UiButton::new(UiPoint::new(12.0, 0.0)),
+            last_button_click: None,
             cargador,
             galeria: None,
             movimiento_pendiente: 0,
@@ -196,6 +215,7 @@ impl App {
             por_vaciar: true,
             preparado: false,
             rotulo: None,
+            rotulo_reveal: Reveal::new(UiPoint::ZERO),
             bienvenida: None,
             visible: false,
             tapada: false,
@@ -243,6 +263,7 @@ impl App {
         self.giro = 0;
         self.galeria = Some(Galeria::de_una(ruta));
         self.pedir();
+        self.update_buttons(Instant::now());
         // Con la ventana ya abierta no hay primer cuadro que cuidar.
         if self.visible {
             self.leer_carpeta();
@@ -417,6 +438,8 @@ impl App {
                     } else {
                         self.encargar();
                     }
+                    self.update_buttons(Instant::now());
+                    self.pintar();
                 }
             }
             Mensaje::Gpu(r) => {
@@ -577,8 +600,122 @@ impl App {
             return;
         }
         self.hacia = pasos.signum();
-        let movio = self.galeria.as_mut().is_some_and(|g| g.mover(pasos));
+        let movio =
+            self.galeria.as_mut().is_some_and(|g| g.move_by(pasos, self.loop_gallery));
         self.tras_mover(movio);
+    }
+
+    pub fn loop_gallery(&self) -> bool {
+        self.loop_gallery
+    }
+
+    pub fn toggle_gallery_loop(&mut self) {
+        self.loop_gallery = !self.loop_gallery;
+        let now = Instant::now();
+        self.update_buttons(now);
+        self.pintar();
+    }
+
+    /// 更新鼠标在客户区的位置，并驱动按钮显隐动画。
+    pub fn set_pointer(&mut self, position: Option<(f32, f32)>) {
+        let point = position.map(|(x, y)| UiPoint::new(x, y));
+        let now = Instant::now();
+        let changed = self.previous_button.pointer_move(point, now)
+            | self.next_button.pointer_move(point, now);
+        if changed {
+            self.pintar();
+        }
+    }
+
+    /// 点击落在可用按钮命中区域时切换图片，返回是否消费了这次点击。
+    pub fn click_button(&mut self, point: (f64, f64)) -> bool {
+        if self.en_bienvenida() || self.gpu.is_none() {
+            return false;
+        }
+        let point = UiPoint::new(point.0 as f32, point.1 as f32);
+        let now = Instant::now();
+        let steps = if self.previous_button.pointer_down(point, now) {
+            -1
+        } else if self.next_button.pointer_down(point, now) {
+            1
+        } else {
+            return false;
+        };
+        self.last_button_click = Some(now);
+        self.mover(steps, false);
+        true
+    }
+
+    /// 松开左键或鼠标离开时清除按钮按下状态。
+    pub fn release_button_press(&mut self) {
+        let changed = self.previous_button.pointer_up() | self.next_button.pointer_up();
+        if changed {
+            self.pintar();
+        }
+    }
+
+    /// 双击落在按钮上时按一次点击处理；若第一次点击后按钮已隐藏，也吞掉这次双击，避免误触双击快捷键。
+    pub fn double_click_button(&mut self, point: (f64, f64)) -> bool {
+        if self.click_button(point) {
+            return true;
+        }
+        let recent = self
+            .last_button_click
+            .is_some_and(|t| t.elapsed() <= Duration::from_millis(600));
+        if recent {
+            self.last_button_click = Some(Instant::now());
+        }
+        recent
+    }
+
+    fn can_move(&self, steps: isize) -> bool {
+        self.galeria.as_ref().is_some_and(|g| g.can_move(steps, self.loop_gallery))
+    }
+
+    fn button_geometry(&self) -> Option<(UiRect, UiRect)> {
+        let density = ventana::densidad(self.hwnd);
+        let diameter = 44.0 * density;
+        let margin = 18.0 * density;
+        let padding = BUTTON_HIT_PADDING * density;
+        let (width, height) = (self.tamano.0 as f32, self.tamano.1 as f32);
+        if width < diameter * 2.0 + margin * 2.0 + padding * 2.0
+            || height < diameter + margin * 2.0
+        {
+            return None;
+        }
+        let y = (height - diameter) * 0.5;
+        Some((
+            UiRect::new(margin, y, diameter, diameter),
+            UiRect::new(width - margin - diameter, y, diameter, diameter),
+        ))
+    }
+
+    /// 把按钮几何和可用状态作为抽象数据交给 UI 组件，返回是否需要重绘。
+    fn update_buttons(&mut self, now: Instant) -> bool {
+        let density = ventana::densidad(self.hwnd);
+        let padding = BUTTON_HIT_PADDING * density;
+        let (left, right, left_enabled, right_enabled) = match self.button_geometry() {
+            Some((left, right)) => (left, right, self.can_move(-1), self.can_move(1)),
+            None => (UiRect::default(), UiRect::default(), false, false),
+        };
+        let left_changed = self.previous_button.update_layout(left, padding, left_enabled, now);
+        let right_changed = self.next_button.update_layout(right, padding, right_enabled, now);
+        left_changed || right_changed
+    }
+
+    fn buttons_animating(&self, now: Instant) -> bool {
+        self.previous_button.is_animating(now) || self.next_button.is_animating(now)
+    }
+
+    fn button_commands(&self, now: Instant) -> Vec<UiCommand<'static>> {
+        let mut commands = Vec::new();
+        if self.en_bienvenida() {
+            return commands;
+        }
+        let style = button_style(ventana::densidad(self.hwnd));
+        self.previous_button.draw(&mut commands, now, "‹", &style);
+        self.next_button.draw(&mut commands, now, "›", &style);
+        commands
     }
 
     pub fn ir_al_extremo(&mut self, final_: bool) {
@@ -596,6 +733,7 @@ impl App {
             self.giro = 0;
             self.pedir();
         }
+        self.update_buttons(Instant::now());
         self.pintar();
     }
 
@@ -773,7 +911,9 @@ impl App {
     }
 
     fn rotular_por(&mut self, texto: String, dura: Duration) {
-        self.rotulo = Some((texto, Instant::now() + dura));
+        let now = Instant::now();
+        self.rotulo = Some((texto, now + dura));
+        self.rotulo_reveal.show(now, true);
         ventana::temporizar(self.hwnd, ventana::T_ROTULO, dura);
     }
 
@@ -792,6 +932,7 @@ impl App {
             if self.gpu.as_mut().is_some_and(|g| g.redimensionar(nuevo).is_err()) {
                 self.perder_gpu();
             }
+            self.update_buttons(Instant::now());
             self.pintar();
         }
         if recargar && self.galeria.is_some() {
@@ -816,7 +957,9 @@ impl App {
                 self.avisar_espera();
                 self.presentar();
             }
-            ventana::T_ROTULO => self.rotulo = None,
+            ventana::T_ROTULO => {
+                self.rotulo_reveal.hide(Instant::now(), true);
+            }
             _ => {}
         }
         self.pintar();
@@ -1029,6 +1172,7 @@ impl App {
             self.error = Some((no_se_pudo_abrir(g.actual(), e), e.clone()));
         }
         self.rotulo = None;
+        self.rotulo_reveal.hide(Instant::now(), false);
         self.pintar();
     }
 
@@ -1110,6 +1254,13 @@ impl App {
         };
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
+        let now = Instant::now();
+        let ui_commands = if self.gpu.is_some() {
+            self.button_commands(now)
+        } else {
+            Vec::new()
+        };
+        let buttons_running = self.gpu.is_some() && self.buttons_animating(now);
         let Some(gpu) = &mut self.gpu else {
             let base = self
                 .mostrada
@@ -1208,6 +1359,14 @@ impl App {
             .map(|t| t.as_secs_f64());
 
         let en_bienvenida = self.galeria.is_none();
+        if !self.rotulo_reveal.is_visible() && !self.rotulo_reveal.is_animating(now) {
+            self.rotulo = None;
+        }
+        let rotulo = self
+            .rotulo
+            .as_ref()
+            .and_then(|(texto, _)| self.rotulo_reveal.value(now).map(|(a, _)| (texto.as_str(), a)));
+        let rotulo_running = self.rotulo_reveal.is_animating(now);
         let (animada, opacidad) = self
             .bienvenida
             .filter(|_| en_bienvenida && ventana::con_animaciones())
@@ -1225,13 +1384,17 @@ impl App {
             } else {
                 self.error.as_ref().map(|e| &*e.0)
             },
-            rotulo: self.rotulo.as_ref().filter(|r| Instant::now() < r.1).map(|r| &*r.0),
+            rotulo,
             cargando,
             densidad: ventana::densidad(self.hwnd),
             alpha_background,
-            ui: None,
+            ui: Some(UiFrame::new(&ui_commands)),
         };
-        let sigue = cargando.is_some() || animada.is_some() || zoom_running;
+        let sigue = cargando.is_some()
+            || animada.is_some()
+            || zoom_running
+            || buttons_running
+            || rotulo_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,
             Err(e) => {
@@ -1281,6 +1444,27 @@ fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
 
 fn nombre(ruta: &Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
+}
+
+/// 业务层只向按钮组件提供视觉数据，具体绘制由 UI 组件完成。
+fn button_style(density: f32) -> ButtonStyle {
+    let visual = |fill: UiColor, border: Option<UiBorder>, text_alpha: f32| ButtonVisual {
+        fill: Some(fill),
+        border,
+        text: UiColor::rgba(255, 255, 255, text_alpha),
+    };
+    ButtonStyle {
+        disabled: visual(UiColor::rgba(22, 24, 30, 0.35), None, 0.45),
+        normal: visual(UiColor::rgba(22, 24, 30, 0.55), None, 0.94),
+        hovered: visual(UiColor::rgba(22, 24, 30, 0.78), None, 0.94),
+        active: visual(
+            UiColor::rgba(22, 24, 30, 0.78),
+            Some(UiBorder { color: UiColor::rgba(255, 255, 255, 0.55), width: density }),
+            0.94,
+        ),
+        corner_radius: 22.0 * density,
+        text_scale: 0.58,
+    }
 }
 
 /// 放大显示时的整数目标尺寸；GDI 和 GPU 首帧共用，避免切换时跳动。

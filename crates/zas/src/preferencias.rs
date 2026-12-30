@@ -119,6 +119,8 @@ pub struct Config {
     pub titleless: bool,
     /// 标题栏文件名后是否显示“ - Zas”，默认不显示。
     pub show_title_app_name: bool,
+    /// 是否循环查看图片列表，默认不循环。
+    pub loop_gallery: bool,
     /// 动画重复播放策略，默认 auto。
     pub repeat_animation: RepeatAnimation,
     /// 右键菜单主题，默认跟随系统。
@@ -136,6 +138,7 @@ impl Default for Config {
             auto_zoom_threshold: 512,
             titleless: false,
             show_title_app_name: false,
+            loop_gallery: false,
             repeat_animation: RepeatAnimation::Auto,
             menu_theme: MenuTheme::Auto,
             al_abrir: AlAbrir::Ultima,
@@ -268,6 +271,9 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("show_title_app_name").and_then(|v| v.as_bool()) {
         c.show_title_app_name = v;
     }
+    if let Some(v) = tabla.get("loop_gallery").and_then(|v| v.as_bool()) {
+        c.loop_gallery = v;
+    }
     if let Some(v) = tabla.get("repeat_animation").and_then(|v| v.as_str())
         && let Some(r) = repeat_animation_de(v)
     {
@@ -362,6 +368,11 @@ pub fn titleless() -> bool {
 /// 标题栏文件名后是否显示“ - Zas”。
 pub fn show_title_app_name() -> bool {
     config().show_title_app_name
+}
+
+/// 是否循环查看图片列表。
+pub fn loop_gallery() -> bool {
+    config().loop_gallery
 }
 
 /// 动画重复播放策略。
@@ -508,6 +519,7 @@ mod pruebas {
             auto_zoom_threshold = 768
             titleless = true
             show_title_app_name = true
+            loop_gallery = true
             repeat_animation = "once"
             menu_theme = "dark"
             [background]
@@ -523,6 +535,7 @@ mod pruebas {
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
         assert!(c.show_title_app_name);
+        assert!(c.loop_gallery);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
         assert_eq!(c.menu_theme, MenuTheme::Dark);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);

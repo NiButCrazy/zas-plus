@@ -52,6 +52,8 @@ thread_local! {
     static SALIDA: Cell<Option<Instant>> = const { Cell::new(None) };
     /// 当前会话是否使用无标题栏窗口；全屏时切换只更新该状态，回到窗口后生效。
     static SIN_TITULO: Cell<bool> = const { Cell::new(false) };
+    /// 是否已经为当前窗口注册了鼠标离开跟踪。
+    static TRACKING_MOUSE: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Qué se mueve con el botón apretado, y la última posición del ratón.
@@ -514,6 +516,9 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             }
         }
         WM_LBUTTONDOWN => {
+            if con_app(|a| a.click_button(en_foto)) == Some(true) {
+                return LRESULT(0);
+            }
             let completa = a_pantalla_completa(hwnd);
             let fuera = con_app(|a| !a.en_bienvenida() && !a.cae_en_la_foto(en_foto));
             if completa && fuera == Some(true) {
@@ -529,6 +534,22 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_MOUSEMOVE => {
+            if wp.0 & 0x0001 == 0 {
+                con_app(|a| a.release_button_press());
+            }
+            if !TRACKING_MOUSE.get() {
+                TRACKING_MOUSE.set(true);
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                unsafe { _ = TrackMouseEvent(&mut tme) };
+            }
+            if ARRASTRE.get().is_none() {
+                con_app(|a| a.set_pointer(Some((punto.0 as f32, punto.1 as f32))));
+            }
             match ARRASTRE.get() {
                 Some(Arrastre::Foto(x, y)) => {
                     ARRASTRE.set(Some(Arrastre::Foto(punto.0, punto.1)));
@@ -549,6 +570,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_LBUTTONUP => {
+            con_app(|a| a.release_button_press());
             let arrastre = ARRASTRE.take();
             if let Some(Arrastre::Foto(..)) = arrastre {
                 unsafe { _ = ReleaseCapture() };
@@ -579,6 +601,15 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_CAPTURECHANGED => {
             ARRASTRE.set(None);
+            con_app(|a| a.release_button_press());
+            Some(())
+        }
+        0x02A3 => { // WM_MOUSELEAVE
+            TRACKING_MOUSE.set(false);
+            con_app(|a| a.release_button_press());
+            if ARRASTRE.get().is_none() {
+                con_app(|a| a.set_pointer(None));
+            }
             Some(())
         }
         // La ventana recién aparecida puede quedar justo con un botón bajo el cursor.
@@ -588,6 +619,9 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             Some(())
         }
         WM_LBUTTONDBLCLK => {
+            if con_app(|a| a.double_click_button(en_foto)) == Some(true) {
+                return LRESULT(0);
+            }
             let (ctrl, alt, shift) = pressed_modifiers();
             match keymap::action_for_mouse(keymap::MouseButton::Double, ctrl, alt, shift) {
                 Some(action) => execute_shortcut(hwnd, action, false, Some(en_foto), 1.0),
@@ -840,12 +874,13 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
         return None; // la barra de título tiene su propio menú
     }
-    let (aspecto, hay_foto, alpha_mode, repite) =
-        con_app(|a| (a.aspecto(), !a.en_bienvenida(), a.alpha_mode(), a.repite()))?;
+    let (aspecto, hay_foto, alpha_mode, repite, loop_gallery) =
+        con_app(|a| (a.aspecto(), !a.en_bienvenida(), a.alpha_mode(), a.repite(), a.loop_gallery()))?;
     let estado = menu::Estado {
         hay_foto,
         completa: a_pantalla_completa(hwnd),
         repite,
+        loop_gallery,
         aspecto,
         alpha_mode,
         idioma: idioma::elegida(),
@@ -856,6 +891,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::AbrirOtra) => elegir(hwnd),
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
+        Some(Accion::LoopGallery) => _ = con_app(App::toggle_gallery_loop),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
         }

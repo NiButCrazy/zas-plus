@@ -140,8 +140,8 @@ pub struct Escena<'a> {
     pub opacidad: f32,
     /// Texto grande al centro, o debajo del logo.
     pub mensaje: Option<&'a str>,
-    /// Texto breve abajo, sobre una pastilla oscura.
-    pub rotulo: Option<&'a str>,
+    /// 文本和透明度，绘制在底部深色胶囊上。
+    pub rotulo: Option<(&'a str, f32)>,
     /// Segundos que lleva la espera.
     pub cargando: Option<f64>,
     /// 1.0 a 96 ppp.
@@ -456,16 +456,17 @@ impl Gpu {
                 self.draw_ui(ui)?;
             }
             let mut base = alto - 28.0 * k;
-            if let Some(texto) = e.rotulo {
+            if let Some((texto, opacidad)) = e.rotulo {
+                let opacidad = opacidad.clamp(0.0, 1.0);
                 let t = self.componer_texto(texto, 14.0 * k, (ancho - 80.0 * k).max(1.0))?;
                 let mut m = DWRITE_TEXT_METRICS::default();
                 t.GetMetrics(&mut m)?;
                 let (w, h) = (m.width + 28.0 * k, m.height + 14.0 * k);
                 let caja = rect((ancho - w) / 2.0, base - h, w, h);
                 let pastilla = D2D1_ROUNDED_RECT { rect: caja, radiusX: h / 2.0, radiusY: h / 2.0 };
-                self.pincel.SetColor(&color(TINTA, 0.82));
+                self.pincel.SetColor(&color(TINTA, 0.82 * opacidad));
                 self.contexto.FillRoundedRectangle(&pastilla, &self.pincel);
-                self.pincel.SetColor(&color(BLANCO, 0.95));
+                self.pincel.SetColor(&color(BLANCO, 0.95 * opacidad));
                 let punto = Vector2 { x: 40.0 * k, y: caja.top + 7.0 * k };
                 self.contexto.DrawTextLayout(punto, &t, &self.pincel, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 base = caja.top - 16.0 * k;

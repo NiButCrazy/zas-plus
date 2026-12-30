@@ -15,6 +15,7 @@ pub enum Accion {
     AbrirOtra,
     Girar,
     Repetir,
+    LoopGallery,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
@@ -31,6 +32,8 @@ pub struct Estado {
     pub completa: bool,
     /// 当前动画是否重复播放；非动画图片为 None。
     pub repite: Option<bool>,
+    /// 当前会话是否循环查看图片列表。
+    pub loop_gallery: bool,
     pub aspecto: Aspecto,
     pub alpha_mode: AlphaMode,
     pub idioma: Idioma,
@@ -85,6 +88,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     if let Some(si) = e.repite {
         renglon(menu, t.repetir, si, Accion::Repetir)?;
+    }
+    if e.hay_foto {
+        renglon(menu, t.loop_gallery, e.loop_gallery, Accion::LoopGallery)?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;

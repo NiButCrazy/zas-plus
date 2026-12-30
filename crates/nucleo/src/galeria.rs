@@ -51,6 +51,26 @@ impl Galeria {
         std::mem::replace(&mut self.actual, nuevo) != nuevo
     }
 
+    /// 指定步数和是否循环时，图片列表是否还能向该方向移动。
+    pub fn can_move(&self, steps: isize, wrap: bool) -> bool {
+        if steps == 0 || self.rutas.len() < 2 {
+            return false;
+        }
+        if wrap {
+            return true;
+        }
+        let target = self.actual as isize + steps;
+        target >= 0 && (target as usize) < self.rutas.len()
+    }
+
+    /// 按指定步数移动；`wrap` 为 true 时首尾循环，否则到边界停止。
+    pub fn move_by(&mut self, steps: isize, wrap: bool) -> bool {
+        if !self.can_move(steps, wrap) {
+            return false;
+        }
+        self.mover(steps)
+    }
+
     pub fn ir_al_extremo(&mut self, final_: bool) -> bool {
         let nuevo = if final_ { self.rutas.len() - 1 } else { 0 };
         std::mem::replace(&mut self.actual, nuevo) != nuevo
@@ -155,6 +175,26 @@ mod pruebas {
         assert_eq!(g.posicion(), (1, 1));
         assert!(!g.mover(1));
         assert_eq!(g.cercanas(-1).len(), 1);
+    }
+
+    #[test]
+    fn respeta_el_limite_cuando_no_hay_bucle() {
+        let dir = std::env::temp_dir().join(format!("zas-galeria-limite-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["a.png", "b.png"] {
+            std::fs::write(dir.join(n), b"").unwrap();
+        }
+        let mut g = Galeria::de_carpeta(&dir.join("a.png"));
+        assert!(g.can_move(1, false));
+        assert!(!g.can_move(-1, false));
+        assert!(g.can_move(-1, true));
+        assert!(!g.move_by(-1, false));
+        assert!(g.move_by(1, false));
+        assert_eq!(g.actual(), dir.join("b.png"));
+        assert!(!g.move_by(1, false));
+        assert!(g.move_by(1, true));
+        assert_eq!(g.actual(), dir.join("a.png"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
