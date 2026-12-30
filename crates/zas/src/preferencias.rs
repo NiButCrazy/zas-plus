@@ -125,6 +125,8 @@ pub struct Config {
     pub show_title_app_name: bool,
     /// 是否循环查看图片列表，默认不循环。
     pub loop_gallery: bool,
+    /// 是否只允许运行一个 Zas 实例，默认开启。
+    pub single_instance: bool,
     /// 动画重复播放策略，默认 auto。
     pub repeat_animation: RepeatAnimation,
     /// 右键菜单主题，默认跟随系统。
@@ -148,6 +150,7 @@ impl Default for Config {
             titleless: false,
             show_title_app_name: false,
             loop_gallery: false,
+            single_instance: true,
             repeat_animation: RepeatAnimation::Auto,
             menu_theme: MenuTheme::Auto,
             sort_mode: SortMode::Default,
@@ -266,7 +269,7 @@ fn parsear(texto: &str) -> Result<Config, String> {
     parsear_detallado(texto).map(|(config, _)| config)
 }
 
-const CLAVES_CONFIG: [&str; 14] = [
+const CLAVES_CONFIG: [&str; 15] = [
     "language",
     "open_mode",
     "opening_effect",
@@ -276,6 +279,7 @@ const CLAVES_CONFIG: [&str; 14] = [
     "titleless",
     "show_title_app_name",
     "loop_gallery",
+    "single_instance",
     "repeat_animation",
     "menu_theme",
     "sort_mode",
@@ -348,6 +352,9 @@ fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
     }
     if let Some(v) = leer_booleano(&tabla, "loop_gallery", "loop_gallery", &mut errores) {
         c.loop_gallery = v;
+    }
+    if let Some(v) = leer_booleano(&tabla, "single_instance", "single_instance", &mut errores) {
+        c.single_instance = v;
     }
     if let Some(valor) =
         leer_cadena(&tabla, "repeat_animation", "repeat_animation", &mut errores)
@@ -558,6 +565,11 @@ pub fn loop_gallery() -> bool {
     config().loop_gallery
 }
 
+/// 是否只允许运行一个 Zas 实例。
+pub fn single_instance() -> bool {
+    config().single_instance
+}
+
 /// 动画重复播放策略。
 pub fn repeat_animation() -> RepeatAnimation {
     config().repeat_animation
@@ -714,6 +726,7 @@ mod pruebas {
             titleless = true
             show_title_app_name = true
             loop_gallery = true
+            single_instance = false
             repeat_animation = "once"
             menu_theme = "dark"
             sort_mode = "size"
@@ -733,6 +746,7 @@ mod pruebas {
         assert!(c.titleless);
         assert!(c.show_title_app_name);
         assert!(c.loop_gallery);
+        assert!(!c.single_instance);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
         assert_eq!(c.menu_theme, MenuTheme::Dark);
         assert_eq!(c.sort_mode, SortMode::Size);

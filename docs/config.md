@@ -24,6 +24,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 |---|---|---|---|---|
 | `language` | `"auto"` | `"auto"`、`"es"`、`"en"`、`"zh-CN"` | 界面语言；`auto` 跟随 Windows 语言 | `language = "zh-CN"` |
 | `open_mode` | `"last"` | `"last"`、`"fullscreen"`、`"window"` | 打开图片时的窗口模式；`last` 沿用上次模式 | `open_mode = "window"` |
+| `single_instance` | `true` | `true` / `false` | 是否只运行一个 Zas 实例；开启时再次启动会把图片路径交给已有窗口打开并激活它，关闭后可同时多开 | `single_instance = false` |
 | `opening_effect` | `false` | `true` / `false` | 是否启用开屏展开动画 | `opening_effect = true` |
 | `zoom_animation` | `true` | `true` / `false` | 是否启用缩放过渡动画 | `zoom_animation = true` |
 | `image_transition_duration` | `150` | `0` ~ `10000`，单位毫秒 | 图片切换淡入淡出时长；`0` 关闭过渡 | `image_transition_duration = 200` |
@@ -41,6 +42,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 说明：
 
 - 右键菜单里的透明度、背景色、透明背景模式、语言、循环查看、动画重复、排序方式、倒序、信息面板等切换只影响当前会话，不会写入 `config.toml`。
+- `single_instance = true`（默认）时，再次启动 Zas 不会创建新窗口：如果命令行带了图片路径，会在已有窗口中打开该图片；没有带图片则仅把已有窗口恢复到前台。`--reset`、`--pintor`、`--tiempos` 会跳过单实例限制以方便维护和测量。
 - `sort_mode = "explorer"` 会优先读取已打开的同名资源管理器窗口的排序列和方向；窗口未打开时回退到该文件夹保存的视图状态。当前支持名称、日期（直接读取 Windows Shell 的 `System.ItemDate`，与资源管理器一致）、类型、大小、修改时间、创建日期、标记（`System.Keywords`）、拍摄日期（`System.Photo.DateTaken`）、分辨率（`System.Image.Dimensions`）、分级（`System.Rating`）；若主排序列不受支持或读取失败，回退为默认自然名称升序。
 - 启动提示会区分错误类型：`config.toml` 读取/语法错误会整份回退默认，字段值或类型无效只回退对应字段；`input.toml` 只忽略无效行，其余绑定继续生效。
 - 存在配置或快捷键错误时，右上角会自动打开“配置错误”面板记录具体字段、行号和原因，右键菜单可随时重新显示或隐藏。
@@ -52,6 +54,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 ```toml
 language = "zh-CN"
 open_mode = "last"
+single_instance = true
 opening_effect = false
 zoom_animation = true
 image_transition_duration = 150

@@ -9,6 +9,10 @@ language = "auto"
 # 打开图片时的显示方式：last（与上次相同）、fullscreen（始终全屏）、window（始终窗口）
 open_mode = "last"
 
+# 是否只运行一个 Zas 实例（默认开启）；再次启动时会把图片交给已运行窗口打开，并激活已有窗口
+# 设为 false 可同时打开多个独立窗口；--reset、--pintor、--tiempos 不受此限制
+single_instance = true
+
 # 是否开屏动画
 opening_effect = false
 

@@ -8,7 +8,7 @@ use crate::keymap::{self, Action as KeyAction};
 use crate::menu::{self, Accion};
 use crate::preferencias::{self, Aspecto, Lugar};
 use crate::tiempos::marcar;
-use crate::{apertura, dinamico, gdi};
+use crate::{apertura, dinamico, gdi, single_instance};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -58,6 +58,9 @@ thread_local! {
     static TITLELESS_LAYOUT: Cell<bool> = const { Cell::new(false) };
     /// 是否已经为当前窗口注册了鼠标离开跟踪。
     static TRACKING_MOUSE: Cell<bool> = const { Cell::new(false) };
+    /// App 尚未建立或暂时被借用时收到的单实例打开请求，等可以安全处理时再执行。
+    static PENDING_OPEN: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static PENDING_FOCUS: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Qué se mueve con el botón apretado, y la última posición del ratón.
@@ -126,6 +129,30 @@ pub fn ejecutar() {
     rechazar_intrusos();
     let (pantalla, cursor) = pantalla_del_cursor();
     let opciones = leer_opciones(cursor);
+    // 测量用途的调用允许多开，避免影响基准测试；普通启动按配置检查单实例。
+    let medicion = std::env::args_os()
+        .skip(1)
+        .any(|a| matches!(a.to_str(), Some("--pintor" | "--tiempos")));
+    let _instance_guard = if preferencias::single_instance() && !medicion {
+        match single_instance::acquire() {
+            Ok(Some(guard)) => Some(guard),
+            Ok(None) => {
+                let forwarded =
+                    single_instance::forward(opciones.foto.as_deref(), Duration::from_secs(3));
+                if forwarded {
+                    return;
+                }
+                // 已有实例在等待期间退出时，重新尝试成为首个实例；仍被占用则安静退出。
+                match single_instance::acquire() {
+                    Ok(Some(guard)) => Some(guard),
+                    _ => return,
+                }
+            }
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
     SIN_TITULO.set(preferencias::titleless());
     // La bienvenida es siempre una ventana; las fotos, según lo elegido.
     let completa = opciones.foto.is_some() && !opciones.en_ventana;
@@ -174,6 +201,7 @@ pub fn ejecutar() {
     VENTANA.store(hwnd.0 as isize, Ordering::SeqCst);
     APP.set(Some(App::nueva(hwnd, buzon, cargador, opciones, con_gpu)));
     con_app(App::empezar);
+    atender_pendiente(hwnd);
 
     unsafe {
         let mut m = MSG::default();
@@ -511,6 +539,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
             {
                 con_app(|a| a.recibir(m));
             }
+            atender_pendiente(hwnd);
             Some(())
         }
         WM_PAINT => {
@@ -687,6 +716,31 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 unsafe { _ = SetForegroundWindow(hwnd) };
             }
             Some(())
+        }
+        WM_COPYDATA => {
+            let accepted = match single_instance::parse_request(lp) {
+                Some(single_instance::OpenRequest::Open(ruta)) => {
+                    if con_app(|a| a.abrir(ruta.clone())).is_none() {
+                        PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
+                        PENDING_FOCUS.set(true);
+                        unsafe { _ = PostMessageW(Some(hwnd), WM_MENSAJE, WPARAM(0), LPARAM(0)) };
+                    } else {
+                        traer_al_frente(hwnd);
+                    }
+                    1
+                }
+                Some(single_instance::OpenRequest::Activate) => {
+                    if con_app(|_| ()).is_none() {
+                        PENDING_FOCUS.set(true);
+                        unsafe { _ = PostMessageW(Some(hwnd), WM_MENSAJE, WPARAM(0), LPARAM(0)) };
+                    } else {
+                        traer_al_frente(hwnd);
+                    }
+                    1
+                }
+                None => 0,
+            };
+            return LRESULT(accepted);
         }
         WM_ENTERSIZEMOVE => {
             REDIMENSIONANDO.set(true);
@@ -1205,6 +1259,32 @@ pub fn destapar(hwnd: HWND) {
     tapar(hwnd, false);
     marcar("destapada");
     unsafe { _ = SetForegroundWindow(hwnd) };
+}
+
+/// 单实例转发请求到达时，把已有窗口从最小化恢复并带到前台。
+fn traer_al_frente(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// 处理启动早期暂存的单实例打开请求。
+fn atender_pendiente(hwnd: HWND) {
+    let ruta = PENDING_OPEN.with_borrow_mut(|p| p.take());
+    if let Some(ruta) = ruta {
+        if con_app(|a| a.abrir(ruta.clone())).is_none() {
+            PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
+            PENDING_FOCUS.set(true);
+            return;
+        }
+        PENDING_FOCUS.set(false);
+        traer_al_frente(hwnd);
+    } else if PENDING_FOCUS.take() {
+        traer_al_frente(hwnd);
+    }
 }
 
 fn tapar(hwnd: HWND, si: bool) -> bool {
