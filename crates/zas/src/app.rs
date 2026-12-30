@@ -320,9 +320,9 @@ impl App {
     // --- Carga ---------------------------------------------------------------------------------
 
     fn pedir(&mut self) {
-        if self.galeria.is_none() {
-            return;
-        }
+        let Some(g) = &self.galeria else { return };
+        // 提前显示文件名，避免解码较慢时窗口先出现却没有标题。
+        ventana::titular(self.hwnd, g.actual());
         self.encargar();
         self.esperando = Some(Instant::now());
         self.error = None;

@@ -117,6 +117,8 @@ pub struct Config {
     pub auto_zoom_threshold: u32,
     /// 是否默认使用无标题栏窗口（仅去掉标题栏，保留系统边框）。
     pub titleless: bool,
+    /// 标题栏文件名后是否显示“ - Zas”，默认不显示。
+    pub show_title_app_name: bool,
     /// 动画重复播放策略，默认 auto。
     pub repeat_animation: RepeatAnimation,
     /// 右键菜单主题，默认跟随系统。
@@ -133,6 +135,7 @@ impl Default for Config {
             zoom_animation: true,
             auto_zoom_threshold: 512,
             titleless: false,
+            show_title_app_name: false,
             repeat_animation: RepeatAnimation::Auto,
             menu_theme: MenuTheme::Auto,
             al_abrir: AlAbrir::Ultima,
@@ -262,6 +265,9 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("titleless").and_then(|v| v.as_bool()) {
         c.titleless = v;
     }
+    if let Some(v) = tabla.get("show_title_app_name").and_then(|v| v.as_bool()) {
+        c.show_title_app_name = v;
+    }
     if let Some(v) = tabla.get("repeat_animation").and_then(|v| v.as_str())
         && let Some(r) = repeat_animation_de(v)
     {
@@ -351,6 +357,11 @@ pub fn auto_zoom_threshold() -> u32 {
 /// 是否默认使用无标题栏窗口。
 pub fn titleless() -> bool {
     config().titleless
+}
+
+/// 标题栏文件名后是否显示“ - Zas”。
+pub fn show_title_app_name() -> bool {
+    config().show_title_app_name
 }
 
 /// 动画重复播放策略。
@@ -496,6 +507,7 @@ mod pruebas {
             zoom_animation = false
             auto_zoom_threshold = 768
             titleless = true
+            show_title_app_name = true
             repeat_animation = "once"
             menu_theme = "dark"
             [background]
@@ -510,6 +522,7 @@ mod pruebas {
         assert!(!c.zoom_animation);
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
+        assert!(c.show_title_app_name);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
         assert_eq!(c.menu_theme, MenuTheme::Dark);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);

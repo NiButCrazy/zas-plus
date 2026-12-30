@@ -298,13 +298,22 @@ fn icono(lado: SYSTEM_METRICS_INDEX) -> HICON {
     }
 }
 
+/// 重新应用箭头光标，避免 GPU 子窗口出现时短暂回到系统的忙碌光标。
+fn reset_arrow_cursor() {
+    if let Ok(cursor) = unsafe { LoadCursorW(None, IDC_ARROW) } {
+        unsafe { SetCursor(Some(cursor)) };
+    }
+}
+
 /// Superficie de la GPU: cubre la ventana, nace oculta y deja pasar el ratón.
 pub fn crear_lienzo(padre: HWND, (ancho, alto): (usize, usize)) -> Result<HWND> {
     unsafe {
         let modulo = GetModuleHandleW(None)?;
+        let cursor = LoadCursorW(None, IDC_ARROW)?;
         let clase = WNDCLASSW {
             lpfnWndProc: Some(procedimiento_lienzo),
             hInstance: modulo.into(),
+            hCursor: cursor,
             lpszClassName: w!("ZasLienzo"),
             ..Default::default()
         };
@@ -329,6 +338,10 @@ pub fn crear_lienzo(padre: HWND, (ancho, alto): (usize, usize)) -> Result<HWND> 
 extern "system" fn procedimiento_lienzo(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
         WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
+        WM_SETCURSOR => {
+            reset_arrow_cursor();
+            LRESULT(1)
+        }
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
             unsafe { _ = ValidateRect(Some(h), None) };
@@ -412,6 +425,7 @@ pub fn acomodar_lienzo(lienzo: HWND, (ancho, alto): (usize, usize)) {
 
 pub fn revelar_lienzo(lienzo: HWND) {
     unsafe { _ = ShowWindow(lienzo, SW_SHOWNA) };
+    reset_arrow_cursor();
 }
 
 pub fn destruir(ventana: HWND) {
@@ -954,7 +968,12 @@ pub fn temporizar(hwnd: HWND, cual: usize, en: Duration) {
 
 pub fn titular(hwnd: HWND, ruta: &Path) {
     let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
-    unsafe { _ = SetWindowTextW(hwnd, &HSTRING::from(format!("{nombre} - Zas"))) };
+    let titulo = if preferencias::show_title_app_name() {
+        format!("{nombre} - Zas")
+    } else {
+        nombre.into_owned()
+    };
+    unsafe { _ = SetWindowTextW(hwnd, &HSTRING::from(titulo)) };
 }
 
 /// Respeta «Efectos de animación» de la configuración de Windows.

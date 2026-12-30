@@ -21,6 +21,9 @@ auto_zoom_threshold = 512
 # 是否默认去掉窗口标题栏：只移除标题栏，保留系统边框和原生缩放；快捷键切换只影响当前会话
 titleless = false
 
+# 标题栏文件名后是否显示 “ - Zas”，默认不显示
+show_title_app_name = false
+
 # 右键菜单主题：auto（跟随系统深色/浅色模式）、light（始终浅色）、dark（始终深色）
 menu_theme = "auto"
 
