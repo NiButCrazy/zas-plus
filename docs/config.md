@@ -1,0 +1,166 @@
+# Zas 配置指南
+
+Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置只在启动时读取，**不会自动写回**；修改文件后需要重新启动 Zas 生效。右键菜单中的切换只影响当前会话。
+
+## 配置文件位置
+
+| 文件 | 默认路径 | 说明 |
+|---|---|---|
+| `config.toml` | `%APPDATA%\Zas\config.toml` | 持久设置，TOML 格式 |
+| `input.toml` | `%APPDATA%\Zas\input.toml` | 快捷键绑定，mpv 风格逐行格式 |
+
+- 配置文件不存在时，首次启动会自动创建默认模板。
+- 使用 `--config <路径>` 时，读取指定 `config.toml`，并在其所在目录读取 `input.toml`。
+- 使用 `--no-config` 时，忽略上述文件，使用内置默认配置和默认快捷键模板。
+- 使用 `--reset` 时，把默认位置的 `config.toml`、`input.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 保存的窗口状态，然后直接退出，不打开窗口。
+- `config.toml` 语法错误时会回退默认设置并在界面提示；单个字段取值无效时回退该字段默认值。
+- 右键菜单的“设置”会用系统默认程序打开当前 `config.toml`；`--no-config` 下不可用。
+
+## config.toml
+
+### 配置项
+
+| 配置项 | 默认值 | 可选值 / 范围 | 作用 | 示例 |
+|---|---|---|---|---|
+| `language` | `"auto"` | `"auto"`、`"es"`、`"en"`、`"zh-CN"` | 界面语言；`auto` 跟随 Windows 语言 | `language = "zh-CN"` |
+| `open_mode` | `"last"` | `"last"`、`"fullscreen"`、`"window"` | 打开图片时的窗口模式；`last` 沿用上次模式 | `open_mode = "window"` |
+| `opening_effect` | `false` | `true` / `false` | 是否启用开屏展开动画 | `opening_effect = true` |
+| `zoom_animation` | `true` | `true` / `false` | 是否启用缩放过渡动画 | `zoom_animation = true` |
+| `image_transition_duration` | `150` | `0` ~ `10000`，单位毫秒 | 图片切换淡入淡出时长；`0` 关闭过渡 | `image_transition_duration = 200` |
+| `auto_zoom_threshold` | `512` | 非负整数，长边像素 | 长边小于该值的图片自动放大；`0` 关闭 | `auto_zoom_threshold = 768` |
+| `titleless` | `false` | `true` / `false` | 启动时去掉标题栏，保留系统边框和原生缩放 | `titleless = true` |
+| `show_title_app_name` | `false` | `true` / `false` | 标题栏文件名后是否显示 ` - Zas` | `show_title_app_name = true` |
+| `loop_gallery` | `false` | `true` / `false` | 图片列表首尾是否循环；右键菜单可临时切换 | `loop_gallery = true` |
+| `repeat_animation` | `"auto"` | `"auto"`、`"always"`、`"once"` | 动图 / SVG 动画重复策略；右键菜单可临时切换 | `repeat_animation = "once"` |
+| `menu_theme` | `"auto"` | `"auto"`、`"light"`、`"dark"` | 右键菜单主题；`auto` 跟随系统深浅色 | `menu_theme = "dark"` |
+| `background.color` | `"#16181D"` | `#RRGGBB` | 背景颜色 | `color = "#101216"` |
+| `background.opacity` | `0` | `0` ~ `90` | 背景透明度，数值越大越透明 | `opacity = 20` |
+
+说明：
+
+- 右键菜单里的透明度、背景色、透明背景模式、语言、循环查看、动画重复、信息面板等切换只影响当前会话，不会写入 `config.toml`。
+- `titleless` 也可用快捷键 `B`（默认）在当前会话临时切换。
+- `auto_zoom_threshold` 自动放大仍受最大缩放比例和窗口可显示范围限制。
+
+### 完整示例
+
+```toml
+language = "zh-CN"
+open_mode = "last"
+opening_effect = false
+zoom_animation = true
+image_transition_duration = 150
+auto_zoom_threshold = 512
+titleless = false
+show_title_app_name = false
+loop_gallery = false
+repeat_animation = "auto"
+menu_theme = "auto"
+
+[background]
+color = "#16181D"
+opacity = 0
+```
+
+## input.toml
+
+### 基本语法
+
+- 每行格式：`快捷键 命令 [参数]`，以空格分隔。
+- 支持 `#` 注释；`#` 只有不在引号内时才作为注释起点。
+- 同一快捷键重复绑定时，后面出现的覆盖前面的。
+- 文件中没有出现的快捷键不会绑定；写错的按键、命令或参数会被忽略并在启动时提示，其余有效行仍会生效。
+- 含空格的路径请用双引号包裹。
+
+```text
+ESC quit
+Ctrl+O open
+RIGHT move 1
+q quit
+Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"
+```
+
+### 按键与修饰键
+
+| 类型 | 写法 |
+|---|---|
+| 字母 / 数字 | `A` ~ `Z`、`0` ~ `9`、`NUMPAD0` ~ `NUMPAD9` |
+| 方向键 | `LEFT`、`RIGHT`、`UP`、`DOWN` |
+| 常用键 | `ESC`、`ENTER`、`SPACE`、`TAB`、`HOME`、`END`、`PAGEUP`/`PGUP`、`PAGEDOWN`/`PGDN`、`BACKSPACE`/`BACK`、`INSERT`/`INS`、`DELETE`/`DEL` |
+| 功能键 | `F1` ~ `F24` |
+| 符号键 | `+`/`PLUS`/`=`、`-`/`MINUS`/`_` |
+| 鼠标 | `MOUSE_BACK`/`XBUTTON1`、`MOUSE_FORWARD`/`XBUTTON2`、`MOUSE_DOUBLE`/`DOUBLE_CLICK`/`LBUTTON_DOUBLE`、`MOUSE_RIGHT`/`RBUTTON`、`WHEEL_UP`、`WHEEL_DOWN` |
+| 修饰键 | 前缀 `Ctrl+`、`Alt+`、`Shift+`，可组合，例如 `Ctrl+Shift+C`、`Alt+Plus` |
+
+### 命令
+
+| 命令 | 参数 | 作用 | 默认绑定 | 示例 |
+|---|---|---|---|---|
+| `quit` | 无 | 退出 Zas | `ESC` | `q quit` |
+| `open` | 无 | 打开文件选择对话框 | `Ctrl+O` | `Ctrl+P open` |
+| `fullscreen` | 无 | 切换全屏 / 窗口 | `F`、`F11` | `F11 fullscreen` |
+| `toggle_titleless` | 无 | 切换无标题栏窗口（当前会话） | `B` | `B toggle_titleless` |
+| `move` | 整数 | 切换图片，正数向后、负数向前 | `RIGHT`、`PAGEDOWN`、`SPACE`、`MOUSE_FORWARD` 为 `move 1`；`LEFT`、`PAGEUP`、`BACKSPACE`、`MOUSE_BACK` 为 `move -1` | `Ctrl+RIGHT move 2` |
+| `first` | 无 | 跳到第一张图片 | `HOME` | `HOME first` |
+| `last` | 无 | 跳到最后一张图片 | `END` | `END last` |
+| `zoom` | 数值 | 缩放图片，正数放大、负数缩小 | `+`、`=`、`WHEEL_UP` 为 `zoom 1`；`-`、`WHEEL_DOWN` 为 `zoom -1` | `Z zoom 0.5` |
+| `rotate` | 无 | 顺时针旋转 90° | `R` | `R rotate` |
+| `fit` | 无 | 回到自动适应窗口 | `0` | `0 fit` |
+| `actual_size` | 无 | 切换到 100% 原始大小 | `1` | `1 actual_size` |
+| `toggle_scale` | 无 | 在适应窗口与 100% 之间切换 | `MOUSE_DOUBLE` | `MOUSE_DOUBLE toggle_scale` |
+| `toggle_info` | 无 | 显示或隐藏图片信息面板 | `TAB` | `TAB toggle_info` |
+| `menu` | 无 | 打开右键菜单 | `MOUSE_RIGHT` | `MOUSE_RIGHT menu` |
+| `open_welcome` | 无 | 在欢迎页打开文件选择对话框 | `ENTER` | `ENTER open_welcome` |
+| `copy_file` | 无 | 复制当前图片文件到剪贴板 | `Ctrl+C` | `Ctrl+C copy_file` |
+| `copy_path` | 无 | 复制当前图片完整路径 | 无 | `Ctrl+Shift+C copy_path` |
+| `copy_name` | 无 | 复制当前图片文件名（含扩展名） | 无 | `Ctrl+Alt+C copy_name` |
+| `show_in_folder` | 无 | 在资源管理器中打开所在目录并选中文件 | 无 | `Ctrl+Shift+R show_in_folder` |
+| `open_with` | 应用路径 | 用指定应用打开当前图片 | 无 | `Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"` |
+| `open_config` | 无 | 用系统默认程序打开当前 `config.toml` | 无 | `F1 open_config` |
+| `open_input_config` | 无 | 用系统默认程序打开当前 `input.toml` | 无 | `F2 open_input_config` |
+| `open_config_dir` | 无 | 打开配置目录；`--no-config` 时回退默认配置目录 | 无 | `F3 open_config_dir` |
+| `open_install_dir` | 无 | 打开 Zas 安装目录（`zas.exe` 所在目录） | 无 | `F4 open_install_dir` |
+
+### 默认模板
+
+```text
+ESC quit
+Ctrl+O open
+Ctrl+C copy_file
+F fullscreen
+F11 fullscreen
+B toggle_titleless
+RIGHT move 1
+PAGEDOWN move 1
+SPACE move 1
+LEFT move -1
+PAGEUP move -1
+BACKSPACE move -1
+MOUSE_BACK move -1
+MOUSE_FORWARD move 1
+MOUSE_DOUBLE toggle_scale
+MOUSE_RIGHT menu
+WHEEL_UP zoom 1
+WHEEL_DOWN zoom -1
+HOME first
+END last
++ zoom 1
+= zoom 1
+- zoom -1
+R rotate
+TAB toggle_info
+0 fit
+1 actual_size
+ENTER open_welcome
+```
+
+## 命令行参数
+
+| 参数 | 作用 | 示例 |
+|---|---|---|
+| `[图片路径]` | 启动后直接打开指定图片 | `zas.exe "E:\Pictures\demo.png"` |
+| `--config <路径>` | 使用指定的 `config.toml`，并在同目录读取 `input.toml` | `zas.exe --config "D:\zas\config.toml"` |
+| `--no-config` | 忽略配置文件，使用内置默认配置和默认快捷键模板 | `zas.exe --no-config` |
+| `--reset` | 恢复默认配置模板、删除注册表窗口状态并退出 | `zas.exe --reset` |
+
+`--efecto`、`--pintor`、`--tiempos`、`--demora-gpu` 是启动性能测量和调试参数，普通使用无需配置。
