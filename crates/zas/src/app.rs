@@ -77,6 +77,8 @@ pub fn encargar_gpu(buzon: &Buzon, provisional: bool, demora: Duration) {
 pub enum Mensaje {
     FotoLista,
     Carpeta(Galeria, SortMode, bool),
+    /// 后台重排完成：请求编号与重排后的图库。
+    Reordenada(u64, Galeria),
     Gpu(windows::core::Result<Dispositivos>),
     /// El número es el del pedido.
     Completa(u64, Result<Foto, zas_nucleo::Error>),
@@ -116,6 +118,8 @@ pub struct App {
     sort_mode: SortMode,
     /// 当前会话是否倒序显示图片列表（右键菜单临时切换，启动时来自配置）。
     sort_reverse: bool,
+    /// 后台重排请求编号：只接受最新一次请求的结果。
+    sort_request: u64,
     /// 视口按钮与 Toast 叠加层。
     overlay: ViewportOverlay,
     /// 左上角可切换的图片信息面板。
@@ -192,6 +196,7 @@ impl App {
             loop_gallery: preferencias::loop_gallery(),
             sort_mode: preferencias::sort_mode(),
             sort_reverse: preferencias::sort_reverse(),
+            sort_request: 0,
             overlay: ViewportOverlay::new(),
             info_panel: ExifPanel::new(),
             config_errors_panel: ConfigErrorPanel::new(config_errors),
@@ -267,6 +272,8 @@ impl App {
         self.carpeta_leida = false;
         self.hacia = 1;
         self.giro = 0;
+        // 打开新路径后，之前发出的后台重排结果都失效。
+        self.sort_request = self.sort_request.wrapping_add(1);
         self.galeria = Some(Galeria::de_una(ruta));
         self.pedir();
         self.update_buttons(Instant::now());
@@ -482,26 +489,15 @@ impl App {
     pub fn recibir(&mut self, m: Mensaje) {
         match m {
             Mensaje::FotoLista => self.revisar(),
-            Mensaje::Carpeta(mut g, sort_mode, sort_reverse) => {
+            Mensaje::Carpeta(g, sort_mode, sort_reverse) => {
                 // Pudo abrirse otra foto mientras se leía la carpeta.
                 if self.galeria.as_ref().is_some_and(|a| a.actual() == g.actual()) {
                     // 读取期间用户可能已在右键菜单切换过排序，按当前选择重排。
                     let reordered = sort_mode != self.sort_mode || sort_reverse != self.sort_reverse;
-                    if reordered {
-                        let folder = g
-                            .actual()
-                            .parent()
-                            .map(Path::to_path_buf)
-                            .unwrap_or_default();
-                        let sort_spec = explorer_sort::build_sort_spec(
-                            &folder,
-                            self.sort_mode,
-                            self.sort_reverse,
-                        );
-                        g.reorder(&sort_spec);
-                    }
                     self.galeria = Some(g);
                     self.carpeta_leida = true;
+                    // 文件夹读取结果已经替换图库，此前基于占位图库的重排请求全部失效。
+                    self.sort_request = self.sort_request.wrapping_add(1);
                     let pasos = std::mem::take(&mut self.movimiento_pendiente);
                     if pasos != 0 {
                         self.mover(pasos, false);
@@ -512,9 +508,33 @@ impl App {
                         }
                     }
                     self.update_buttons(Instant::now());
-                    self.schedule_texture_preload();
+                    if reordered {
+                        // 等后台重排完成后再按新顺序预热相邻纹理。
+                        self.reapply_sort();
+                    } else {
+                        self.schedule_texture_preload();
+                    }
                     self.pintar();
                 }
+            }
+            Mensaje::Reordenada(request, mut g) => {
+                if request != self.sort_request {
+                    return;
+                }
+                // 重排期间用户可能已切换图片，应用结果时保留当前图片。
+                let Some(current) = self
+                    .galeria
+                    .as_ref()
+                    .map(|a| a.actual().to_path_buf())
+                else {
+                    return;
+                };
+                if !g.select_path(&current) {
+                    return;
+                }
+                self.galeria = Some(g);
+                self.tras_mover(false);
+                self.schedule_texture_preload();
             }
             Mensaje::Gpu(r) => {
                 self.gpu_pedida = false;
@@ -734,20 +754,20 @@ impl App {
         self.reapply_sort();
     }
 
+    /// 在后台按当前排序设置重排图库，完成后回主线程应用，避免阻塞界面。
     fn reapply_sort(&mut self) {
-        let Some(folder) = self
-            .galeria
-            .as_ref()
-            .and_then(|g| g.actual().parent().map(Path::to_path_buf))
-        else {
-            return;
-        };
-        let sort_spec =
-            explorer_sort::build_sort_spec(&folder, self.sort_mode, self.sort_reverse);
-        let Some(g) = self.galeria.as_mut() else { return };
-        g.reorder(&sort_spec);
-        self.tras_mover(false);
-        self.schedule_texture_preload();
+        let Some(g) = self.galeria.as_ref() else { return };
+        let folder = g.actual().parent().map(Path::to_path_buf).unwrap_or_default();
+        self.sort_request = self.sort_request.wrapping_add(1);
+        let request = self.sort_request;
+        let mut g = g.clone();
+        let (sort_mode, sort_reverse) = (self.sort_mode, self.sort_reverse);
+        let buzon = self.buzon.clone();
+        std::thread::spawn(move || {
+            let sort_spec = explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse);
+            g.reorder(&sort_spec);
+            buzon.enviar(Mensaje::Reordenada(request, g));
+        });
     }
 
     /// 信息面板是否处于显示状态（含正在退出淡出的瞬间由 `is_visible` 区分）。

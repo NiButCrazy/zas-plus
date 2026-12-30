@@ -85,6 +85,7 @@ impl Default for SortSpec {
 }
 
 /// Las imágenes de una carpeta, en el orden en que las muestra el Explorador por nombre.
+#[derive(Clone)]
 pub struct Galeria {
     rutas: Vec<PathBuf>,
     actual: usize,
@@ -166,6 +167,15 @@ impl Galeria {
 
     pub fn actual(&self) -> &Path {
         &self.rutas[self.actual]
+    }
+
+    /// 按路径选中当前图片；路径不在图库中时返回 `false` 并保持原选中项。
+    pub fn select_path(&mut self, path: &Path) -> bool {
+        let Some(index) = self.rutas.iter().position(|p| p == path) else {
+            return false;
+        };
+        self.actual = index;
+        true
     }
 
     /// Posición para mostrar, desde 1, y total.
@@ -329,7 +339,7 @@ impl CachedMeta {
             if let Some(reader) = reader {
                 reader.fill(path, &mut self.shell, needs.shell);
             } else {
-                self.shell.mark_missing(needs.shell);
+                self.shell.mark_missing();
             }
         }
         if needs.shell.item_date && self.item_date.is_none() {

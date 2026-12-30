@@ -53,28 +53,28 @@ pub(crate) struct ShellSortValues {
 }
 
 impl ShellSortValues {
-    fn has_missing(&self, needs: ShellNeeds) -> bool {
-        (needs.item_date && self.item_date.is_none())
-            || (needs.keywords && self.keywords.is_none())
-            || (needs.date_taken && self.date_taken.is_none())
-            || (needs.dimensions && self.dimensions.is_none())
-            || (needs.rating && self.rating.is_none())
+    fn has_missing(&self) -> bool {
+        self.item_date.is_none()
+            || self.keywords.is_none()
+            || self.date_taken.is_none()
+            || self.dimensions.is_none()
+            || self.rating.is_none()
     }
 
-    pub(crate) fn mark_missing(&mut self, needs: ShellNeeds) {
-        if needs.item_date && self.item_date.is_none() {
+    pub(crate) fn mark_missing(&mut self) {
+        if self.item_date.is_none() {
             self.item_date = Some(None);
         }
-        if needs.keywords && self.keywords.is_none() {
+        if self.keywords.is_none() {
             self.keywords = Some(None);
         }
-        if needs.date_taken && self.date_taken.is_none() {
+        if self.date_taken.is_none() {
             self.date_taken = Some(None);
         }
-        if needs.dimensions && self.dimensions.is_none() {
+        if self.dimensions.is_none() {
             self.dimensions = Some(None);
         }
-        if needs.rating && self.rating.is_none() {
+        if self.rating.is_none() {
             self.rating = Some(None);
         }
     }
@@ -90,9 +90,9 @@ impl ShellPropertyReader {
         Self { _com: ComGuard::init() }
     }
 
-    /// 按需补齐文件缺失的属性值；读取失败或属性不存在时记为 `None`，避免重复打开文件。
+    /// 首次查询任一排序相关属性时一次补齐全部属性，后续切换排序不再重新打开文件。
     pub(crate) fn fill(&self, path: &Path, values: &mut ShellSortValues, needs: ShellNeeds) {
-        if !needs.any() || !values.has_missing(needs) {
+        if !needs.any() || !values.has_missing() {
             return;
         }
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -105,23 +105,23 @@ impl ShellPropertyReader {
         } {
             Ok(store) => store,
             Err(_) => {
-                values.mark_missing(needs);
+                values.mark_missing();
                 return;
             }
         };
-        if needs.item_date && values.item_date.is_none() {
+        if values.item_date.is_none() {
             values.item_date = Some(read_filetime(&store, &KEY_ITEM_DATE));
         }
-        if needs.keywords && values.keywords.is_none() {
+        if values.keywords.is_none() {
             values.keywords = Some(read_keywords(&store, &KEY_KEYWORDS));
         }
-        if needs.date_taken && values.date_taken.is_none() {
+        if values.date_taken.is_none() {
             values.date_taken = Some(read_filetime(&store, &KEY_DATE_TAKEN));
         }
-        if needs.dimensions && values.dimensions.is_none() {
+        if values.dimensions.is_none() {
             values.dimensions = Some(read_string(&store, &KEY_DIMENSIONS));
         }
-        if needs.rating && values.rating.is_none() {
+        if values.rating.is_none() {
             values.rating = Some(read_rating(&store, &KEY_RATING));
         }
     }
@@ -285,7 +285,7 @@ mod tests {
         };
         let mut values = ShellSortValues::default();
         reader.fill(Path::new("no-existe-shell-props.jpg"), &mut values, needs);
-        assert!(!values.has_missing(needs));
+        assert!(!values.has_missing());
         assert_eq!(values.item_date, Some(None));
         assert!(values.keywords.as_ref().is_some_and(Option::is_none));
         assert_eq!(values.date_taken, Some(None));
