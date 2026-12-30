@@ -166,7 +166,7 @@ pub fn icc_de_heif(datos: &[u8]) -> Option<Vec<u8>> {
         .map(<[u8]>::to_vec)
 }
 
-/// Si a un HEIC o un AVIF le falta el final. macOS igual lo da por bueno y pinta negro lo que falta.
+/// Si a un HEIC o un AVIF le falta el final; 部分系统可能仍按完整图片打开，因此需要主动判断。
 pub fn heif_cortado(datos: &[u8]) -> bool {
     // Después de la foto puede haber cualquier cosa, y no importa.
     cajas(datos).any(|c| matches!(c, Err(b"mdat" | b"meta")))

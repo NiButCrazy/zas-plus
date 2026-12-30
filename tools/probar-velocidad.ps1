@@ -1,4 +1,4 @@
-﻿# Mide si la versión de dist/ abre más lento que las que bajó referencias.sh. Pensado para GitHub Actions.
+﻿# Mide si la versión de dist/ abre más lento que la referencia guardada en medir/anterior. Pensado para GitHub Actions.
 param([string]$Modo = 'gdi', [int]$Corridas = 41)
 $ErrorActionPreference = 'Stop'
 $m = Join-Path (Split-Path $PSScriptRoot) 'medir'

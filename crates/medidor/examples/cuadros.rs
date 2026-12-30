@@ -4,11 +4,7 @@
 //!
 //! `cuadros veces visor.exe [opciones] foto`. La foto tiene que ser una de las del medidor.
 
-#[cfg(not(windows))]
-fn main() {}
-
 // Ante un error termina todo el programa: no hace falta cerrar el visor.
-#[cfg(windows)]
 #[allow(clippy::zombie_processes)]
 fn main() -> windows::core::Result<()> {
     use std::process::Command;

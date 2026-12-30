@@ -211,7 +211,7 @@ Dejaría el JPEG por hardware para el final. Para una sola apertura hay que recu
 ### Preparación
 
 1. Elegí una base exacta de `prueba-windows/1.1.0` y un cambio aislado. Anotá ambos SHA, versión de compilador, arquitectura y perfil. Si entra otro PR, compará de nuevo con ese cambio en los dos lados.
-2. Compilá cada árbol con `tools/compilar.sh --pruebas`. Guardá los ejecutables por separado. Usá el mismo `medidor.exe` para ambos y dejalo en una carpeta de trabajo con subcarpetas `base` y `cambio`, cada una con su `zas.exe`.
+2. Compilá cada árbol con `cargo build --release --locked`. Guardá los ejecutables por separado. Usá el mismo `medidor.exe` para ambos y dejalo en una carpeta de trabajo con subcarpetas `base` y `cambio`, cada una con su `zas.exe`.
 3. Registrá CPU, GPU, controlador, Windows, monitor, resolución, Hz, escala, energía, modo de ventana, ubicación del cursor, estado de caché y software que se cargue dentro del visor. En la laptop indicá si está enchufada. Cerrá los visores abiertos y dejá libre la pantalla.
 4. Elegí **antes de medir** una combinación principal de equipo, imagen, modo y métrica. Elegí además un control en el que el cambio no debería influir. Al estudiar el compositor, por ejemplo, podés elegir 24 MP con efecto en la laptop y el mismo JPEG con GDI como control.
 
@@ -276,9 +276,9 @@ Calcular las diferencias **dentro de cada apertura** y agruparlas después. No s
 
 1. Comparar por separado contra el código base y contra `v1.0.0`. Para el núcleo, usar las mismas entradas, destino, orientación y fondo. Comparar dimensiones y bytes del mapa. Ante una diferencia, guardar la primera coordenada distinta y los valores esperados y obtenidos.
 2. Para presentación, capturar el área de la foto ya estable, con el mismo monitor, DPI, fondo y tamaño. Verificar que la foto haya llegado antes de comparar para descartar dos capturas vacías iguales. Revisar aparte las barras, la transparencia y la secuencia de apertura. Con animaciones comparar el mismo cuadro lógico.
-3. Cubrir la matriz que afecte el cambio. Incluir dimensiones impares, bordes entre franjas, JPEG progresivo y con reinicios, EXIF, ICC, CMYK, alfa, archivo truncado, cancelación, poco presupuesto y dispositivo lento. Si se modifica el núcleo JPEG, sumar `tools/fuzz.sh 60 jpeg abrir` y las pruebas de equivalencia del repositorio.
-4. Ejecutar `tools/compilar.sh --pruebas` y `tools/probar-wine.sh`. Para Wine, preparar la muestra de 24 MP si falta con `tools/en-docker.sh cargo run --release --locked -p medidor -- muestras`. Usar el [flujo Windows](../.github/workflows/windows.yml) para las [pruebas funcionales](../tools/probar-windows.ps1), el [parpadeo](../tools/probar-parpadeo.ps1) y los [formatos](../tools/probar-formatos.ps1). Los guiones de Windows cambian preferencias y están pensados para un escritorio de pruebas.
-5. Si falla una prueba, repetir el mismo caso en la base y conservar ambos registros. Si Windows deja otra aplicación al frente, guardar la captura y registrar la ventana activa para distinguir una obstrucción del escritorio de una imagen incorrecta. Una falla de la base necesita seguimiento propio. Los tiempos de Wine sirven para depurar su ejecución, nunca para clasificar el rendimiento de Windows.
+3. Cubrir la matriz que afecte el cambio. Incluir dimensiones impares, bordes entre franjas, JPEG progresivo y con reinicios, EXIF, ICC, CMYK, alfa, archivo truncado, cancelación, poco presupuesto y dispositivo lento. Si se modifica el núcleo JPEG, sumar las pruebas de equivalencia del repositorio.
+4. Ejecutar `cargo test --workspace --locked` y el [flujo Windows](../.github/workflows/windows.yml) para las [pruebas funcionales](../tools/probar-windows.ps1), el [parpadeo](../tools/probar-parpadeo.ps1) y los [formatos](../tools/probar-formatos.ps1). Los guiones de Windows cambian preferencias y están pensados para un escritorio de pruebas.
+5. Si falla una prueba, repetir el mismo caso en la base y conservar ambos registros. Si Windows deja otra aplicación al frente, guardar la captura y registrar la ventana activa para distinguir una obstrucción del escritorio de una imagen incorrecta. Una falla de la base necesita seguimiento propio.
 
 ## Plantilla para el próximo PR
 

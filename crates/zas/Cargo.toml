@@ -8,8 +8,6 @@ publish.workspace = true
 [dependencies]
 zas-nucleo = { path = "../nucleo" }
 toml = "1.2"
-
-[target.'cfg(windows)'.dependencies]
 windows-numerics = "0.101"
 windows = { version = "0.101", features = [
     "Win32_Foundation",

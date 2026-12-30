@@ -193,12 +193,6 @@ Necesita Windows 10 o posterior, de 64 bits.
 
 El instalador no tiene firma digital, así que SmartScreen puede mostrar una advertencia. También hay una versión portable, `Zas-portable-1.4.0.zip`: descomprimila y soltá una foto sobre `zas.exe`.
 
-### Mac (beta)
-
-Para macOS 12 o posterior, con Apple Silicon o Intel. Descargá `Zas-1.4.0-mac.dmg` desde [la página de la beta](https://github.com/reiterstahl/zas/releases/tag/v1.4.0-mac-beta) y arrastrá Zas a Aplicaciones. La beta no tiene firma de Apple, así que macOS la bloquea la primera vez: el archivo `Leeme - Read me.txt`, dentro de la descarga, explica cómo abrirla.
-
-Se probó en macOS 15 y 26, en las máquinas de GitHub. Las opciones de fondo y el efecto de apertura están solo en Windows por ahora.
-
 ### HEIC y AVIF en Windows
 
 Zas los abre con los decodificadores de Windows. Windows 11 suele traerlos; si falta alguno, Zas te dice cuál instalar desde Microsoft Store:
@@ -282,15 +276,13 @@ La prueba con archivos al azar se repite todas las semanas. Está todo en este r
 | [moxcms](https://github.com/awxkee/moxcms) | Perfiles de color |
 | Windows Imaging Component | HEIC y AVIF |
 | [NSIS](https://nsis.sourceforge.io) | Instalador |
-| Docker, MinGW-w64 y Wine | Compilar y probar para Windows desde Linux |
 
 ## Estructura
 
 | Carpeta | Contenido |
 |---|---|
-| `crates/nucleo` | Núcleo: decodificación, escalado, galería y zoom. No depende del sistema operativo: lo comparten Windows y Mac |
+| `crates/nucleo` | Núcleo: decodificación, escalado, galería y zoom |
 | `crates/zas` | El visor para Windows |
-| `crates/mac` | El visor para Mac |
 | `crates/medidor` | La herramienta de medición |
 | `instalador` | Guion del instalador |
 | `arte` | Logo, icono y animación |
@@ -298,19 +290,9 @@ La prueba con archivos al azar se repite todas las semanas. Está todo en este r
 
 ## Compilar
 
-Solo hacen falta Linux y Docker:
-
-```bash
-tools/compilar.sh --pruebas   # pruebas, clippy y compilación; deja todo en dist/
-tools/probar-wine.sh          # usa el visor y el instalador en Wine y guarda capturas
-tools/fuzz.sh 60              # le da archivos al azar a los decodificadores durante 60 segundos
-```
-
-Wine no tiene compositor: el fondo traslúcido y el efecto de apertura se comprueban en un Windows real, junto con HEIC, AVIF, los perfiles de color y las animaciones, con el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
+Proyecto exclusivo para Windows: hace falta la cadena de Rust MSVC y el [flujo «Windows»](.github/workflows/windows.yml), que se lanza desde la pestaña Actions.
 
 `tools/fotos/bajar.py` baja de Wikimedia Commons fotos de cámaras y celulares reales, y `tools/fotos/comparar.py` comprueba que Zas las muestre igual que Pillow.
-
-Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [Cómo se mide](docs/medicion.es.md).
 
 ## Hoja de ruta
 
@@ -327,8 +309,6 @@ Los tiempos de Wine no dicen nada sobre Windows. Para números de verdad, ver [C
 - [x] Pruebas con archivos al azar y con fotos de cámaras y celulares reales
 - [x] Segunda comparación, también en una laptop más modesta
 - [x] [Sitio web](https://zas.centeran.com/es/)
-- [x] [Primera beta para macOS](https://github.com/reiterstahl/zas/releases/tag/v1.3.2-mac-beta)
-- [ ] Versión estable para macOS
 
 ## Licencia
 

@@ -1,5 +1,5 @@
 ; Instalador de Zas. Se instala por usuario, sin permisos de administrador.
-; Lo compila tools/compilar.sh: makensis -DVERSION=x.y.z instalador/zas.nsi
+; Se compila en el flujo de GitHub (.github/workflows/windows.yml): makensis -DVERSION=x.y.z instalador/zas.nsi
 ;
 ; Silencioso: Instalar-Zas-Plus.exe /S [/EFECTO=1]
 
