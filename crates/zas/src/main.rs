@@ -36,6 +36,7 @@ mod tiempos;
 #[allow(dead_code)] // 通用 UI 基础库先于具体界面实现，部分接口等待后续定制使用。
 mod ui;
 mod ventana;
+mod viewport_animations;
 
 fn main() {
     #[cfg(target_env = "gnu")]
