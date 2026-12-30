@@ -611,9 +611,18 @@ pub fn abrir_en_ventana() -> bool {
     }
 }
 
+/// 当前配置的打开方式。
+pub fn modo_al_abrir() -> AlAbrir {
+    al_abrir()
+}
+
+/// 配置为始终窗口时，不恢复上次的最大化状态。
+pub fn forzar_ventana_normal() -> bool {
+    matches!(al_abrir(), AlAbrir::Ventana)
+}
+
 /// `true` una sola vez: la primera que se usa Zas.
-pub fn estrenar() -> bool {
-    leer::<u32>(PRESENTADO).is_none() && guardar(PRESENTADO, REG_DWORD, &1u32)
+pub fn estrenar() -> bool {    leer::<u32>(PRESENTADO).is_none() && guardar(PRESENTADO, REG_DWORD, &1u32)
 }
 
 pub fn guardar_modo_ventana(si: bool) {

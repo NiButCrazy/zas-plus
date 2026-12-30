@@ -6,7 +6,7 @@
 # 界面语言：auto（跟随 Windows）、es（西班牙语）、en（英语）、zh-CN（简体中文）
 language = "auto"
 
-# 打开图片时的显示方式：last（与上次相同）、fullscreen（始终全屏）、window（始终窗口）
+# 打开图片时的显示方式：last（沿用上次/当前模式）、fullscreen（始终全屏）、window（始终普通窗口，忽略上次最大化状态）
 open_mode = "last"
 
 # 是否只运行一个 Zas 实例（默认开启）；再次启动时会把图片交给已运行窗口打开，并激活已有窗口

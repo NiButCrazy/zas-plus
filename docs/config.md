@@ -23,7 +23,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 | 配置项 | 默认值 | 可选值 / 范围 | 作用 | 示例 |
 |---|---|---|---|---|
 | `language` | `"auto"` | `"auto"`、`"es"`、`"en"`、`"zh-CN"` | 界面语言；`auto` 跟随 Windows 语言 | `language = "zh-CN"` |
-| `open_mode` | `"last"` | `"last"`、`"fullscreen"`、`"window"` | 打开图片时的窗口模式；`last` 沿用上次模式 | `open_mode = "window"` |
+| `open_mode` | `"last"` | `"last"`、`"fullscreen"`、`"window"` | 打开图片时的窗口模式；`last` 沿用上次/当前模式，`fullscreen` 始终全屏，`window` 始终以普通窗口打开并忽略上次最大化状态 | `open_mode = "window"` |
 | `single_instance` | `true` | `true` / `false` | 是否只运行一个 Zas 实例；开启时再次启动会把图片路径交给已有窗口打开并激活它，关闭后可同时多开 | `single_instance = false` |
 | `opening_effect` | `false` | `true` / `false` | 是否启用开屏展开动画 | `opening_effect = true` |
 | `zoom_animation` | `true` | `true` / `false` | 是否启用缩放过渡动画 | `zoom_animation = true` |

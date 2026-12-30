@@ -6,7 +6,7 @@ use crate::app::{App, Mensaje, Opciones, encargar_gpu};
 use crate::idioma::{self, Idioma, textos};
 use crate::keymap::{self, Action as KeyAction};
 use crate::menu::{self, Accion};
-use crate::preferencias::{self, Aspecto, Lugar};
+use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
 use crate::tiempos::marcar;
 use crate::{apertura, dinamico, gdi, single_instance};
 use std::cell::{Cell, RefCell};
@@ -279,7 +279,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         None => centrado(&pantalla.rcWork),
     };
     let mut estilo = if completa { ESTILO_COMPLETA } else { window_style() };
-    if lugar.is_some_and(|l| l.maximizada) {
+    if lugar.is_some_and(|l| l.maximizada) && !preferencias::forzar_ventana_normal() {
         estilo |= WS_MAXIMIZE;
     }
     unsafe {
@@ -712,7 +712,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DROPFILES => {
             if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
-                con_app(|a| a.abrir(ruta));
+                abrir_y_aplicar(hwnd, ruta);
                 unsafe { _ = SetForegroundWindow(hwnd) };
             }
             Some(())
@@ -720,7 +720,7 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         WM_COPYDATA => {
             let accepted = match single_instance::parse_request(lp) {
                 Some(single_instance::OpenRequest::Open(ruta)) => {
-                    if con_app(|a| a.abrir(ruta.clone())).is_none() {
+                    if abrir_y_aplicar(hwnd, ruta.clone()).is_none() {
                         PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
                         PENDING_FOCUS.set(true);
                         unsafe { _ = PostMessageW(Some(hwnd), WM_MENSAJE, WPARAM(0), LPARAM(0)) };
@@ -784,8 +784,38 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
 /// El diálogo atiende mensajes por su cuenta, así que corre con `App` libre.
 pub(crate) fn elegir(hwnd: HWND) {
     if let Some(ruta) = dinamico::elegir_archivo(hwnd) {
-        con_app(|a| a.abrir(ruta));
+        abrir_y_aplicar(hwnd, ruta);
     }
+}
+
+/// 打开新图片后按 open_mode 切换窗口显示方式。
+fn aplicar_modo_al_abrir(hwnd: HWND) {
+    match preferencias::modo_al_abrir() {
+        AlAbrir::Ventana => {
+            if a_pantalla_completa(hwnd) {
+                alternar_pantalla_completa(hwnd);
+            }
+            unsafe {
+                if IsZoomed(hwnd).as_bool() {
+                    _ = ShowWindow(hwnd, SW_RESTORE);
+                }
+            }
+        }
+        AlAbrir::Completa => {
+            if !a_pantalla_completa(hwnd) {
+                alternar_pantalla_completa(hwnd);
+            }
+        }
+        AlAbrir::Ultima => {}
+    }
+}
+
+fn abrir_y_aplicar(hwnd: HWND, ruta: PathBuf) -> Option<()> {
+    let abierto = con_app(|a| a.abrir(ruta));
+    if abierto.is_some() {
+        aplicar_modo_al_abrir(hwnd);
+    }
+    abierto
 }
 
 fn a_pantalla_completa(hwnd: HWND) -> bool {
@@ -1275,7 +1305,7 @@ fn traer_al_frente(hwnd: HWND) {
 fn atender_pendiente(hwnd: HWND) {
     let ruta = PENDING_OPEN.with_borrow_mut(|p| p.take());
     if let Some(ruta) = ruta {
-        if con_app(|a| a.abrir(ruta.clone())).is_none() {
+        if abrir_y_aplicar(hwnd, ruta.clone()).is_none() {
             PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
             PENDING_FOCUS.set(true);
             return;
