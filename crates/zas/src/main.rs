@@ -13,10 +13,13 @@ mod dinamico;
 mod gdi;
 mod gpu;
 mod idioma;
+mod image_transition;
 mod keymap;
 mod menu;
 mod menu_theme;
+mod overlay;
 mod preferencias;
+mod preload;
 mod sistema;
 mod tiempos;
 #[allow(dead_code)] // 通用 UI 基础库先于具体界面实现，部分接口等待后续定制使用。

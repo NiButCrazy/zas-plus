@@ -2,13 +2,12 @@
 
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
+use crate::image_transition::{self, ImageTransition};
+use crate::overlay::{self, DoubleClick, Press, ViewportOverlay};
 use crate::preferencias::{self, Aspecto};
+use crate::preload;
 use crate::tiempos::{anotar, marcar};
-use crate::ui::{
-    Border as UiBorder, Button as UiButton, ButtonStyle, ButtonTransition, ButtonTransitionScope,
-    ButtonVisual, Color as UiColor, Easing, Point as UiPoint, Rect as UiRect, Reveal, Toast as UiToast,
-    ToastStyle, ToastTransition, UiCommand, UiFrame,
-};
+use crate::ui::{Point as UiPoint, Reveal, UiFrame};
 use crate::ventana::{self, Buzon};
 use crate::{adelanto, apertura, dinamico, gdi, keymap};
 use std::path::{Path, PathBuf};
@@ -34,15 +33,10 @@ const ESPERA_GPU: Duration = Duration::from_millis(250);
 /// fondo cambie de golpe a la vista. Solo cubre a una GPU que no responde.
 const ESPERA_GPU_TRASLUCIDA: Duration = Duration::from_secs(3);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
-const DURACION_TOAST: Duration = Duration::from_millis(1600);
 const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
 /// 缩放过渡动画时长。
 const ZOOM_DURATION: Duration = Duration::from_millis(150);
-/// 相邻图片 GPU 纹理预热的延迟，避开首屏和刚切换时的关键帧。
-const TEXTURE_PRELOAD_DELAY: Duration = Duration::from_millis(40);
-/// 上一张/下一张按钮的命中区域扩张（逻辑像素）。
-const BUTTON_HIT_PADDING: f32 = 8.0;
 
 #[derive(Default)]
 pub struct Opciones {
@@ -114,14 +108,6 @@ struct ZoomAnimation {
     duration: Duration,
 }
 
-/// 图片切换时的交叉淡化：新图垫在下方，旧图在上方淡出。
-struct ImageTransition {
-    previous: (Textura, Rectangulo),
-    started: Instant,
-    /// 淡出结束后可回收到纹理缓存的旧图主纹理。
-    recycled: Option<(PathBuf, Arc<Foto>, Textura)>,
-}
-
 pub struct App {
     hwnd: HWND,
     buzon: Buzon,
@@ -130,11 +116,8 @@ pub struct App {
     alpha_mode: AlphaMode,
     /// 当前会话是否循环查看图片列表（右键菜单临时开关）。
     loop_gallery: bool,
-    /// 上一张/下一张按钮的显隐和交互状态。
-    previous_button: UiButton,
-    next_button: UiButton,
-    /// 最近一次点击按钮的时间，用于吞掉边界处紧接着到来的双击消息。
-    last_button_click: Option<Instant>,
+    /// 视口按钮与 Toast 叠加层。
+    overlay: ViewportOverlay,
     cargador: Cargador,
     galeria: Option<Galeria>,
     /// Movimiento pedido antes de terminar de leer la carpeta.
@@ -181,8 +164,6 @@ pub struct App {
     rotulo_reveal: Reveal,
     /// 加载圆点的进入/退出缩放过渡。
     loading_reveal: Reveal,
-    /// 顶部居中 Toast 组件。
-    toast: UiToast,
     bienvenida: Option<Instant>,
     visible: bool,
     /// Windows ya la muestra, pero todavía no se ve: se está pintando la foto.
@@ -205,9 +186,7 @@ impl App {
             opciones,
             alpha_mode: AlphaMode::Checkerboard,
             loop_gallery: preferencias::loop_gallery(),
-            previous_button: UiButton::new(UiPoint::new(-12.0, 0.0)),
-            next_button: UiButton::new(UiPoint::new(12.0, 0.0)),
-            last_button_click: None,
+            overlay: ViewportOverlay::new(),
             cargador,
             galeria: None,
             movimiento_pendiente: 0,
@@ -236,11 +215,6 @@ impl App {
             rotulo: None,
             rotulo_reveal: Reveal::new(UiPoint::ZERO),
             loading_reveal: Reveal::new(UiPoint::ZERO),
-            toast: UiToast::new(ToastTransition {
-                show_duration: Duration::from_millis(180),
-                hide_duration: Duration::from_millis(140),
-                easing: Easing::EaseOutCubic,
-            }),
             bienvenida: None,
             visible: false,
             tapada: false,
@@ -469,14 +443,10 @@ impl App {
                     auto_textura: None,
                     completa,
                 });
-                self.image_transition = if misma || preferencias::image_transition_duration() == 0 {
+                self.image_transition = if misma || image_transition::duration().is_zero() {
                     None
                 } else {
-                    previous.map(|previous| ImageTransition {
-                        previous,
-                        started: Instant::now(),
-                        recycled,
-                    })
+                    previous.map(|previous| ImageTransition::start(previous, recycled))
                 };
                 self.error = None;
                 if misma {
@@ -707,11 +677,7 @@ impl App {
 
     /// 更新鼠标在客户区的位置，并驱动按钮显隐动画。
     pub fn set_pointer(&mut self, position: Option<(f32, f32)>) {
-        let point = position.map(|(x, y)| UiPoint::new(x, y));
-        let now = Instant::now();
-        let changed = self.previous_button.pointer_move(point, now)
-            | self.next_button.pointer_move(point, now);
-        if changed {
+        if self.overlay.set_pointer(position, Instant::now()) {
             self.pintar();
         }
     }
@@ -722,15 +688,20 @@ impl App {
             return false;
         }
         let point = UiPoint::new(point.0 as f32, point.1 as f32);
-        let now = Instant::now();
-        let steps = if self.previous_button.pointer_down(point, now) {
-            -1
-        } else if self.next_button.pointer_down(point, now) {
-            1
-        } else {
-            return false;
+        match self.overlay.press(point, Instant::now()) {
+            Some(press) => {
+                self.apply_button_press(press);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn apply_button_press(&mut self, press: Press) {
+        let steps = match press {
+            Press::Previous => -1,
+            Press::Next => 1,
         };
-        self.last_button_click = Some(now);
         if self.can_move(steps) {
             self.mover(steps, false);
         } else {
@@ -738,88 +709,43 @@ impl App {
             let message = if steps < 0 { t.at_first_image } else { t.at_last_image };
             self.show_toast(message);
         }
-        true
     }
 
     /// 在视口中央上方显示一条 Toast 提示。
     fn show_toast(&mut self, message: &str) {
-        let now = Instant::now();
-        self.toast.show(message, now);
-        ventana::temporizar(self.hwnd, ventana::T_TOAST, DURACION_TOAST);
+        self.overlay.show_toast(message, Instant::now());
+        ventana::temporizar(self.hwnd, ventana::T_TOAST, overlay::toast_duration());
         self.pintar();
     }
 
     /// 松开左键或鼠标离开时清除按钮按下状态。
     pub fn release_button_press(&mut self) {
-        let changed = self.previous_button.pointer_up() | self.next_button.pointer_up();
-        if changed {
+        if self.overlay.release() {
             self.pintar();
         }
     }
 
     /// 双击落在按钮上时按一次点击处理；若第一次点击后按钮已隐藏，也吞掉这次双击，避免误触双击快捷键。
     pub fn double_click_button(&mut self, point: (f64, f64)) -> bool {
-        if self.click_button(point) {
-            return true;
+        let point = UiPoint::new(point.0 as f32, point.1 as f32);
+        match self.overlay.double_click(point, Instant::now()) {
+            Some(DoubleClick::Press(press)) => {
+                self.apply_button_press(press);
+                true
+            }
+            Some(DoubleClick::Consumed) => true,
+            None => false,
         }
-        let recent = self
-            .last_button_click
-            .is_some_and(|t| t.elapsed() <= Duration::from_millis(600));
-        if recent {
-            self.last_button_click = Some(Instant::now());
-        }
-        recent
     }
 
     fn can_move(&self, steps: isize) -> bool {
         self.galeria.as_ref().is_some_and(|g| g.can_move(steps, self.loop_gallery))
     }
 
-    fn button_geometry(&self) -> Option<(UiRect, UiRect)> {
-        let density = ventana::densidad(self.hwnd);
-        let diameter = 44.0 * density;
-        let margin = 18.0 * density;
-        let padding = BUTTON_HIT_PADDING * density;
-        let (width, height) = (self.tamano.0 as f32, self.tamano.1 as f32);
-        if width < diameter * 2.0 + margin * 2.0 + padding * 2.0
-            || height < diameter + margin * 2.0
-        {
-            return None;
-        }
-        let y = (height - diameter) * 0.5;
-        Some((
-            UiRect::new(margin, y, diameter, diameter),
-            UiRect::new(width - margin - diameter, y, diameter, diameter),
-        ))
-    }
-
-    /// 把按钮几何和可用状态作为抽象数据交给 UI 组件，返回是否需要重绘。
+    /// 把窗口几何和可用状态作为抽象数据交给叠加层中的按钮组件，返回是否需要重绘。
     fn update_buttons(&mut self, now: Instant) -> bool {
-        let density = ventana::densidad(self.hwnd);
-        let padding = BUTTON_HIT_PADDING * density;
-        let (left, right, enabled) = match self.button_geometry() {
-            Some((left, right)) => {
-                let enabled = self.galeria.as_ref().is_some_and(|g| g.posicion().1 > 1);
-                (left, right, enabled)
-            }
-            None => (UiRect::default(), UiRect::default(), false),
-        };
-        let left_changed = self.previous_button.update_layout(left, padding, enabled, now);
-        let right_changed = self.next_button.update_layout(right, padding, enabled, now);
-        left_changed || right_changed
-    }
-
-    fn buttons_animating(&self, now: Instant) -> bool {
-        self.previous_button.is_animating(now) || self.next_button.is_animating(now)
-    }
-
-    fn button_commands<'a>(&mut self, commands: &mut Vec<UiCommand<'a>>, now: Instant) {
-        if self.en_bienvenida() {
-            return;
-        }
-        let style = button_style(ventana::densidad(self.hwnd));
-        self.previous_button.draw(commands, now, "‹", &style);
-        self.next_button.draw(commands, now, "›", &style);
+        let enabled = self.galeria.as_ref().is_some_and(|g| g.posicion().1 > 1);
+        self.overlay.update_layout(self.tamano, ventana::densidad(self.hwnd), enabled, now)
     }
 
     pub fn ir_al_extremo(&mut self, final_: bool) {
@@ -830,41 +756,29 @@ impl App {
 
     /// 安排一次低优先级纹理预热；当前正处于切换淡化或窗口未显示时跳过。
     fn schedule_texture_preload(&self) {
-        if self.visible && self.gpu.is_some() && self.galeria.is_some() {
-            ventana::temporizar(self.hwnd, ventana::T_PRELOAD, TEXTURE_PRELOAD_DELAY);
-        }
+        self.schedule_texture_preload_ready(
+            self.visible && self.gpu.is_some() && self.galeria.is_some(),
+        );
     }
 
-    /// 每次只预上传一张相邻静态图片；按浏览方向最多保留三张纹理。
+    fn schedule_texture_preload_ready(&self, ready: bool) {
+        preload::schedule(self.hwnd, ready);
+    }
+
+    /// 执行一次 GPU 纹理预热，并在仍需继续时重新安排。
     fn preload_texture(&mut self) {
-        if !self.visible || self.esperando.is_some() || self.image_transition.is_some() {
-            return;
-        }
-        let Some(gallery) = &self.galeria else { return };
-        let paths = gallery.preload_order(self.hacia, self.loop_gallery);
-        let mut retry = false;
-        let mut uploaded = false;
-        for path in paths {
-            let Some(result) = self.cargador.obtener(&path) else {
-                retry = true;
-                continue;
-            };
-            let Ok(foto) = result else { continue };
-            if foto.animada {
-                continue;
-            }
-            let Some(gpu) = self.gpu.as_mut() else { return };
-            if gpu.has_cached_texture(&path, &foto) {
-                continue;
-            }
-            if let Ok(textura) = gpu.subir(&foto.mapa) {
-                gpu.store_cached_texture(path, foto, textura);
-                uploaded = true;
-                break;
-            }
-        }
-        if retry || uploaded {
-            self.schedule_texture_preload();
+        let again = preload::run(
+            self.visible,
+            self.esperando.is_some(),
+            self.image_transition.is_some(),
+            self.hacia,
+            self.loop_gallery,
+            self.galeria.as_ref(),
+            &self.cargador,
+            self.gpu.as_mut(),
+        );
+        if again {
+            self.schedule_texture_preload_ready(true);
         }
     }
 
@@ -1117,7 +1031,7 @@ impl App {
                 self.rotulo_reveal.hide(Instant::now(), true);
             }
             ventana::T_TOAST => {
-                self.toast.hide(Instant::now());
+                self.overlay.hide_toast(Instant::now());
             }
             _ => {}
         }
@@ -1398,32 +1312,19 @@ impl App {
             return false;
         }
         let now = Instant::now();
+        let fade_duration = image_transition::duration();
         let mut previous_opacity = 0.0;
-        let fade_duration = image_fade_duration();
-        let fade_running = match &self.image_transition {
-            Some(transition) => {
-                let elapsed = now.saturating_duration_since(transition.started);
-                if elapsed >= fade_duration {
-                    false
-                } else {
-                    let t = elapsed.as_secs_f32() / fade_duration.as_secs_f32();
-                    // 新图保持不透明垫在下方，旧图线性淡出，视觉上等同于新旧图同时淡入淡出。
-                    let progress = t.clamp(0.0, 1.0);
-                    previous_opacity = 1.0 - progress;
-                    true
-                }
+        let fade_running = self.image_transition.as_ref().is_some_and(|transition| {
+            if let Some(opacity) = transition.previous_opacity(now, fade_duration) {
+                previous_opacity = opacity;
+                true
+            } else {
+                false
             }
-            None => false,
-        };
-        if !fade_running {
-            if let Some(transition) = self.image_transition.take() {
-                if let (Some((path, foto, textura)), Some(gpu)) =
-                    (transition.recycled, self.gpu.as_mut())
-                {
-                    gpu.store_cached_texture(path, foto, textura);
-                }
-                self.schedule_texture_preload();
-            }
+        });
+        if !fade_running && let Some(transition) = self.image_transition.take() {
+            transition.finish(self.gpu.as_mut());
+            self.schedule_texture_preload();
         }
         let compuesta = self.gpu.as_ref().is_some_and(Gpu::es_compuesta);
         if self.transparente != compuesta {
@@ -1442,17 +1343,19 @@ impl App {
         };
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
-        let toast_snapshot = self.toast.snapshot(now);
+        let density = ventana::densidad(self.hwnd);
+        let toast_snapshot = self.overlay.toast_snapshot(now);
         let mut ui_commands = Vec::new();
         if self.gpu.is_some() {
-            self.button_commands(&mut ui_commands, now);
+            if !self.en_bienvenida() {
+                self.overlay.draw_buttons(&mut ui_commands, now, density);
+            }
             if let Some(snapshot) = toast_snapshot.as_ref() {
-                let style = toast_style(self.tamano.0, ventana::densidad(self.hwnd));
+                let style = overlay::toast_style(self.tamano.0, density);
                 ui_commands.push(snapshot.command(&style));
             }
         }
-        let buttons_running = self.gpu.is_some() && self.buttons_animating(now);
-        let toast_running = self.gpu.is_some() && self.toast.is_animating(now);
+        let overlay_running = self.gpu.is_some() && self.overlay.is_animating(now);
         let Some(gpu) = &mut self.gpu else {
             let base = self
                 .mostrada
@@ -1496,9 +1399,7 @@ impl App {
             foto = displayed_layer(m, &vista, window, gpu);
         }
         let saliente = if fade_running {
-            self.image_transition
-                .as_ref()
-                .map(|transition| (&transition.previous.0, transition.previous.1))
+            self.image_transition.as_ref().map(ImageTransition::previous)
         } else {
             None
         };
@@ -1554,8 +1455,7 @@ impl App {
             || loading_running
             || animada.is_some()
             || zoom_running
-            || buttons_running
-            || toast_running
+            || overlay_running
             || rotulo_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,
@@ -1655,11 +1555,6 @@ fn displayed_layer<'a>(
     textura.map(|t| (t, r))
 }
 
-/// 从配置读取图片切换过渡时长；设为 0 时不创建过渡。
-fn image_fade_duration() -> Duration {
-    Duration::from_millis(preferencias::image_transition_duration() as u64)
-}
-
 fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
     if giro == 0 {
         return gpu.subir(m).ok();
@@ -1669,41 +1564,6 @@ fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
 
 fn nombre(ruta: &Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
-}
-
-/// 业务层只向按钮组件提供视觉数据，具体绘制由 UI 组件完成。
-fn button_style(density: f32) -> ButtonStyle {
-    let visual = |fill: UiColor, border: Option<UiBorder>, text_alpha: f32| ButtonVisual {
-        fill: Some(fill),
-        border,
-        text: UiColor::rgba(255, 255, 255, text_alpha),
-    };
-    ButtonStyle {
-        disabled: visual(UiColor::rgba(22, 24, 30, 0.35), None, 0.45),
-        normal: visual(UiColor::rgba(22, 24, 30, 0.55), None, 0.94),
-        hovered: visual(UiColor::rgba(22, 24, 30, 0.78), None, 0.94),
-        active: visual(UiColor::rgba(10, 12, 16, 0.88), None, 0.94),
-        corner_radius: 22.0 * density,
-        text_scale: 0.58,
-        transition: ButtonTransition {
-            duration: Duration::from_millis(120),
-            easing: Easing::EaseOutCubic,
-            scope: ButtonTransitionScope::ALL,
-        },
-    }
-}
-
-/// 顶部居中 Toast 的视觉数据，位置和大小由视口尺寸与 DPI 决定。
-fn toast_style(width: usize, density: f32) -> ToastStyle {
-    ToastStyle {
-        top_margin: 32.0 * density,
-        max_width: (width as f32 - 48.0 * density).max(1.0),
-        font_size: 14.0 * density,
-        padding_x: 14.0 * density,
-        padding_y: 7.0 * density,
-        fill: UiColor::rgba(0x16, 0x18, 0x1D, 0.82),
-        text: UiColor::rgba(255, 255, 255, 0.95),
-    }
 }
 
 /// 放大显示时的整数目标尺寸；GDI 和 GPU 首帧共用，避免切换时跳动。

@@ -9,7 +9,7 @@ mod toast;
 
 pub use animation::{Easing, Lerp, Reveal, Tween};
 pub use button::{Button, ButtonStyle, ButtonTransition, ButtonTransitionScope, ButtonVisual};
-pub use toast::{Toast, ToastStyle, ToastTransition};
+pub use toast::{Toast, ToastSnapshot, ToastStyle, ToastTransition};
 
 /// 二维坐标或位移，单位为物理像素。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
