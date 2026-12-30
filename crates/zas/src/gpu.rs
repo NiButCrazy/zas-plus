@@ -5,6 +5,8 @@ use crate::compositor::Compuesta;
 use crate::ui::{Border, Color as UiColor, TextAlign, UiCommand, UiFrame};
 use crate::{dinamico, idioma, ventana};
 use std::cell::OnceCell;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, E_INVALIDARG, HWND};
 use windows::Win32::Graphics::Direct2D::{Common::*, *};
@@ -14,7 +16,7 @@ use windows::Win32::Graphics::Dxgi::{Common::*, *};
 use windows::core::{HSTRING, Interface, PCWSTR, Result};
 use windows_numerics::{Matrix3x2, Vector2};
 use zas_nucleo::marca::{CHISPA, Pose, TINTA};
-use zas_nucleo::{AlphaBackground, AlphaMode, Mapa, Rectangulo};
+use zas_nucleo::{AlphaBackground, AlphaMode, Foto, Mapa, Rectangulo};
 
 /// Lo que tarda en crearse y no depende de la ventana: se hace en otro hilo.
 pub struct Dispositivos {
@@ -98,12 +100,14 @@ pub struct Gpu {
     texto: OnceCell<IDWriteFactory>,
     pincel: ID2D1SolidColorBrush,
     logo: Option<(ID2D1PathGeometry, ID2D1PathGeometry)>,
-    /// Para fundir el logo como una sola pieza y no superponer alfa en los cruces.
+    /// 把 Logo 作为整体淡入淡出，避免交叉处 alpha 叠加。
     capa_logo: Option<ID2D1Layer>,
     /// 固定在视口坐标的棋盘格画刷；仅在棋盘格模式下创建。
     cuadricula: Option<ID2D1BitmapBrush1>,
     /// 通用叠加 UI 的文字布局缓存，内容和尺寸不变时复用。
     ui_texts: Vec<CachedText>,
+    /// 上一张/下一张图片的 GPU 纹理预热缓存，最多两张。
+    texture_cache: Vec<CachedTexture>,
     tamano: (f32, f32),
     provisional: bool,
     /// Va al final para que se destruya después de la cadena que dibuja en ella.
@@ -129,12 +133,26 @@ impl Drop for Lienzo {
 
 pub type Textura = ID2D1Bitmap1;
 
+/// 预上传的相邻图片纹理上限，保留当前浏览方向最近使用的约三张。
+const TEXTURE_CACHE_LIMIT: usize = 3;
+
+/// 预上传的相邻图片纹理；保留 `Foto` 以确认缓存仍对应同一次解码结果。
+struct CachedTexture {
+    path: PathBuf,
+    foto: Arc<Foto>,
+    textura: Textura,
+}
+
 /// Todo lo que puede haber en un cuadro, de atrás hacia adelante.
 #[derive(Default)]
 pub struct Escena<'a> {
     /// Color y opacidad. La opacidad solo cuenta con la salida compuesta.
     pub fondo: ([u8; 3], f32),
     pub foto: Option<(&'a Textura, Rectangulo)>,
+    /// 切换期间旧图的透明度 0~1。
+    pub previous_photo_opacity: f32,
+    /// 切换期间需要淡出的旧图。
+    pub previous_photo: Option<(&'a Textura, Rectangulo)>,
     pub logo: Option<Pose>,
     /// Opacidad del logo y de la invitación durante la entrada.
     pub opacidad: f32,
@@ -185,6 +203,7 @@ fn color([r, g, b]: [u8; 3], a: f32) -> D2D1_COLOR_F {
 fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
+
 
 const BLANCO: [u8; 3] = [255; 3];
 const FORMATO: D2D1_PIXEL_FORMAT =
@@ -240,6 +259,7 @@ impl Gpu {
             capa_logo: None,
             cuadricula: None,
             ui_texts: Vec::new(),
+            texture_cache: Vec::new(),
             tamano: (0.0, 0.0),
             provisional: d.provisional,
         };
@@ -264,6 +284,7 @@ impl Gpu {
         self.capa_logo = None;
         self.cuadricula = None;
         self.ui_texts.clear();
+        self.texture_cache.clear();
         self.provisional = d.provisional;
         self.enlazar(tamano)
     }
@@ -314,7 +335,9 @@ impl Gpu {
                 DXGI_SWAP_CHAIN_FLAG(0),
             )?;
         }
-        self.enlazar(tamano)
+        self.enlazar(tamano)?;
+        self.texture_cache.clear();
+        Ok(())
     }
 
     fn enlazar(&mut self, tamano: (usize, usize)) -> Result<()> {
@@ -353,6 +376,42 @@ impl Gpu {
         let tamano = D2D_SIZE_U { width: m.ancho as u32, height: m.alto as u32 };
         let datos = Some(m.bgrx.as_ptr().cast());
         unsafe { self.contexto.CreateBitmap(tamano, datos, m.ancho as u32 * 4, &props) }
+    }
+
+    /// 相邻图片纹理是否已经预热在当前显卡上；命中时把它移到最近使用位置。
+    pub fn has_cached_texture(&mut self, path: &Path, foto: &Arc<Foto>) -> bool {
+        let Some(index) = self
+            .texture_cache
+            .iter()
+            .position(|cached| cached.path == path && Arc::ptr_eq(&cached.foto, foto))
+        else {
+            return false;
+        };
+        let cached = self.texture_cache.remove(index);
+        self.texture_cache.push(cached);
+        true
+    }
+
+    /// 取出当前图片的预热纹理，命中后从缓存移除，改由当前图片持有。
+    pub fn take_cached_texture(&mut self, path: &Path, foto: &Arc<Foto>) -> Option<Textura> {
+        let index = self
+            .texture_cache
+            .iter()
+            .position(|cached| cached.path == path && Arc::ptr_eq(&cached.foto, foto))?;
+        Some(self.texture_cache.remove(index).textura)
+    }
+
+    /// 存入相邻图片纹理，只保留最近预热的三张。
+    pub fn store_cached_texture(&mut self, path: PathBuf, foto: Arc<Foto>, textura: Textura) {
+        self.texture_cache.retain(|cached| cached.path != path);
+        while self.texture_cache.len() >= TEXTURE_CACHE_LIMIT {
+            self.texture_cache.remove(0);
+        }
+        self.texture_cache.push(CachedTexture { path, foto, textura });
+    }
+
+    pub fn clear_texture_cache(&mut self) {
+        self.texture_cache.clear();
     }
 
     /// 仅更新已上传纹理中的变化区域；`m` 仍是完整图像。
@@ -411,21 +470,20 @@ impl Gpu {
         let (ancho, alto) = self.tamano;
         let k = e.densidad;
         unsafe {
-            if let Some((textura, (x, y, w, h))) = e.foto {
-                let escala = w / textura.GetPixelSize().width as f64;
-                let modo = if escala >= 3.0 || (escala - 1.0).abs() < 1e-6 {
-                    // Muy de cerca interesa ver los píxeles, y a escala 1 no hay que interpolar.
-                    D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR
-                } else if escala > 1.0 {
-                    D2D1_INTERPOLATION_MODE_LINEAR
-                } else {
-                    D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR
-                };
-                let destino = rect(x as f32, y as f32, w as f32, h as f32);
+            // 新图在下层保持不透明，旧图叠在上方淡出；透明区域始终透出同一层棋盘格。
+            let current = e.foto;
+            let previous = e.previous_photo;
+            if let Some((texture, (x, y, w, h))) = current {
                 if e.alpha_background.mode == AlphaMode::Checkerboard {
+                    // 棋盘格只铺当前图片自己的区域，旧图淡出时多出来的区域不能残留网格。
+                    let destino = rect(x as f32, y as f32, w as f32, h as f32);
                     self.dibujar_cuadricula(&destino)?;
                 }
-                self.contexto.DrawBitmap(textura, Some(&destino), 1.0, modo, None, None);
+                self.draw_photo(texture, (x, y, w, h), 1.0)?;
+            }
+            if let Some((texture, rectangle)) = previous {
+                let opacity = e.previous_photo_opacity.clamp(0.0, 1.0);
+                self.draw_photo(texture, rectangle, opacity)?;
             }
             let mut linea = alto / 2.0;
             if let Some(pose) = e.logo {
@@ -492,6 +550,33 @@ impl Gpu {
     }
 
     /// 在图片矩形内绘制固定在视口坐标的棋盘格，缩放和平移只改变裁剪矩形。
+    /// 按指定透明度和缩放方式绘制一张图片。
+    unsafe fn draw_photo(
+        &self,
+        texture: &Textura,
+        (x, y, w, h): Rectangulo,
+        opacity: f32,
+    ) -> Result<()> {
+        let opacity = opacity.clamp(0.0, 1.0);
+        if opacity <= 0.0 {
+            return Ok(());
+        }
+        unsafe {
+            let escala = w / texture.GetPixelSize().width as f64;
+            let modo = if escala >= 3.0 || (escala - 1.0).abs() < 1e-6 {
+                // Muy de cerca interesa ver los píxeles, y a escala 1 no hay que interpolar.
+                D2D1_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+            } else if escala > 1.0 {
+                D2D1_INTERPOLATION_MODE_LINEAR
+            } else {
+                D2D1_INTERPOLATION_MODE_MULTI_SAMPLE_LINEAR
+            };
+            let destino = rect(x as f32, y as f32, w as f32, h as f32);
+            self.contexto.DrawBitmap(texture, Some(&destino), opacity, modo, None, None);
+        }
+        Ok(())
+    }
+
     unsafe fn dibujar_cuadricula(&mut self, destino: &D2D_RECT_F) -> Result<()> {
         unsafe {
             if self.cuadricula.is_none() {

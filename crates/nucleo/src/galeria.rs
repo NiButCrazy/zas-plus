@@ -88,6 +88,23 @@ impl Galeria {
         lista
     }
 
+    /// 按浏览方向返回最多三张预加载目标：前方两张、后方一张。
+    /// 是否绕回由 `wrap` 决定，方向为 0 时按向前处理。
+    pub fn preload_order(&self, direction: isize, wrap: bool) -> Vec<PathBuf> {
+        let direction = if direction < 0 { -1 } else { 1 };
+        let mut list = Vec::new();
+        for steps in [direction, 2 * direction, -direction] {
+            if !self.can_move(steps, wrap) {
+                continue;
+            }
+            let path = &self.rutas[self.a_distancia(steps)];
+            if !list.contains(path) {
+                list.push(path.clone());
+            }
+        }
+        list
+    }
+
     fn a_distancia(&self, pasos: isize) -> usize {
         (self.actual as isize + pasos).rem_euclid(self.rutas.len() as isize) as usize
     }
@@ -165,7 +182,17 @@ mod pruebas {
         assert!(g.mover(-1));
         assert_eq!(g.posicion(), (5, 5));
         assert_eq!(g.cercanas(1).len(), 4);
+        assert_eq!(g.preload_order(1, false), vec![dir.join("Foto2.JPG")]);
+        assert_eq!(g.preload_order(1, true).len(), 3);
         assert!(g.ir_al_extremo(false) && !g.ir_al_extremo(false));
+        assert_eq!(
+            g.preload_order(1, true),
+            vec![dir.join("foto1.png"), dir.join("foto002.gif"), dir.join("foto10.jpg")]
+        );
+        assert_eq!(
+            g.preload_order(-1, true),
+            vec![dir.join("foto10.jpg"), dir.join("Foto2.JPG"), dir.join("foto1.png")]
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -18,7 +18,7 @@ use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
 use zas_nucleo::{
     AlphaBackground, AlphaMode, Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion,
-    Vista, compose_checkerboard, encajar, nucleos,
+    Rectangulo, Vista, compose_checkerboard, encajar, nucleos,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -39,6 +39,8 @@ const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
 /// 缩放过渡动画时长。
 const ZOOM_DURATION: Duration = Duration::from_millis(150);
+/// 相邻图片 GPU 纹理预热的延迟，避开首屏和刚切换时的关键帧。
+const TEXTURE_PRELOAD_DELAY: Duration = Duration::from_millis(40);
 /// 上一张/下一张按钮的命中区域扩张（逻辑像素）。
 const BUTTON_HIT_PADDING: f32 = 8.0;
 
@@ -112,6 +114,14 @@ struct ZoomAnimation {
     duration: Duration,
 }
 
+/// 图片切换时的交叉淡化：新图垫在下方，旧图在上方淡出。
+struct ImageTransition {
+    previous: (Textura, Rectangulo),
+    started: Instant,
+    /// 淡出结束后可回收到纹理缓存的旧图主纹理。
+    recycled: Option<(PathBuf, Arc<Foto>, Textura)>,
+}
+
 pub struct App {
     hwnd: HWND,
     buzon: Buzon,
@@ -147,6 +157,8 @@ pub struct App {
     vista: Vista,
     /// 当前缩放过渡动画；结束后保留最终视图。
     zoom_animation: Option<ZoomAnimation>,
+    /// 当前切换图片的交叉淡化状态；结束后释放旧图纹理。
+    image_transition: Option<ImageTransition>,
     tamano: (usize, usize),
     gpu: Option<Gpu>,
     gpu_pedida: bool,
@@ -210,6 +222,7 @@ impl App {
             pedidos: 0,
             vista: Vista::nueva(tamano, (1, 1)),
             zoom_animation: None,
+            image_transition: None,
             tamano,
             gpu: None,
             gpu_pedida,
@@ -268,6 +281,7 @@ impl App {
 
     fn abrir_ruta(&mut self, ruta: PathBuf) {
         self.zoom_animation = None;
+        self.image_transition = None;
         self.bienvenida = None;
         self.movimiento_pendiente = 0;
         self.carpeta_leida = false;
@@ -318,6 +332,10 @@ impl App {
             return;
         }
         self.alpha_mode = mode;
+        self.image_transition = None;
+        if let Some(gpu) = &mut self.gpu {
+            gpu.clear_texture_cache();
+        }
         if self.galeria.is_some() {
             if let Some(m) = &mut self.mostrada {
                 m.completa = Completa::No;
@@ -341,6 +359,10 @@ impl App {
             && self.galeria.is_some()
         {
             // 使用背景颜色模式时，图片中的透明部分需要按新颜色重新合成。
+            self.image_transition = None;
+            if let Some(gpu) = &mut self.gpu {
+                gpu.clear_texture_cache();
+            }
             if let Some(m) = &mut self.mostrada {
                 m.completa = Completa::No;
             }
@@ -397,6 +419,34 @@ impl App {
                     return;
                 }
                 let ruta = ruta.to_path_buf();
+                // 新图真正到来时，先记录当前旧图实际显示的纹理与位置，作为淡入底层。
+                let (previous, recycled) = if !misma && self.visible {
+                    let vista = self.vista;
+                    let window = self.tamano;
+                    let mut recycled = None;
+                    let previous =
+                        if let (Some(old), Some(gpu)) = (&mut self.mostrada, &mut self.gpu) {
+                            if old.textura.is_none() {
+                                old.textura = gpu
+                                    .take_cached_texture(&old.ruta, &old.foto)
+                                    .or_else(|| gpu.subir(&old.foto.mapa).ok());
+                            }
+                            // 主纹理未旋转且不是动图时，淡出后可直接放回缓存复用。
+                            if old.giro == 0 && !old.foto.animada {
+                                if let Some(textura) = old.textura.as_ref() {
+                                    recycled =
+                                        Some((old.ruta.clone(), old.foto.clone(), textura.clone()));
+                                }
+                            }
+                            displayed_layer(old, &vista, window, gpu)
+                                .map(|(textura, rect)| (textura.clone(), rect))
+                        } else {
+                            None
+                        };
+                    (previous, recycled)
+                } else {
+                    (None, None)
+                };
                 if !misma {
                     self.zoom_animation = None;
                     self.vista = Vista::nueva_con_auto(
@@ -419,6 +469,15 @@ impl App {
                     auto_textura: None,
                     completa,
                 });
+                self.image_transition = if misma || preferencias::image_transition_duration() == 0 {
+                    None
+                } else {
+                    previous.map(|previous| ImageTransition {
+                        previous,
+                        started: Instant::now(),
+                        recycled,
+                    })
+                };
                 self.error = None;
                 if misma {
                     // Si se reabrió ampliada, conservar el encuadre y renovar la escala real.
@@ -429,11 +488,15 @@ impl App {
                 self.error = Some((no_se_pudo_abrir(ruta, &e), e));
                 self.mostrada = None;
                 self.zoom_animation = None;
+                self.image_transition = None;
                 ventana::titular(self.hwnd, ruta);
             }
         }
         self.esperando = None;
         self.presentar();
+        if self.image_transition.is_none() {
+            self.schedule_texture_preload();
+        }
     }
 
     pub fn recibir(&mut self, m: Mensaje) {
@@ -451,6 +514,7 @@ impl App {
                         self.encargar();
                     }
                     self.update_buttons(Instant::now());
+                    self.schedule_texture_preload();
                     self.pintar();
                 }
             }
@@ -487,6 +551,9 @@ impl App {
                 self.avanzar(); // si se había perdido, la animación quedó esperando
                 self.avisar_espera();
                 self.presentar();
+                if self.image_transition.is_none() {
+                    self.schedule_texture_preload();
+                }
             }
             Mensaje::Completa(pedido, r) => {
                 let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
@@ -509,6 +576,15 @@ impl App {
 
     /// Arranca o suelta la animación, según la foto que se ve.
     fn animar(&mut self) {
+        if self.image_transition.is_some() {
+            // 淡入期间旧动图停在当前帧，新动图等淡入完成后再开始播放。
+            let current = self.mostrada.as_ref().map(|m| &m.ruta);
+            if self.animacion.as_ref().is_some_and(|a| Some(&a.0) != current) {
+                self.animacion = None;
+                self.cuadro = None;
+            }
+            return;
+        }
         let ruta = self.mostrada.as_ref().filter(|m| m.foto.animada).map(|m| &m.ruta);
         if self.animacion.as_ref().map(|a| &a.0) == ruta {
             return;
@@ -625,6 +701,7 @@ impl App {
         self.loop_gallery = !self.loop_gallery;
         let now = Instant::now();
         self.update_buttons(now);
+        self.schedule_texture_preload();
         self.pintar();
     }
 
@@ -751,12 +828,55 @@ impl App {
         self.tras_mover(movio);
     }
 
+    /// 安排一次低优先级纹理预热；当前正处于切换淡化或窗口未显示时跳过。
+    fn schedule_texture_preload(&self) {
+        if self.visible && self.gpu.is_some() && self.galeria.is_some() {
+            ventana::temporizar(self.hwnd, ventana::T_PRELOAD, TEXTURE_PRELOAD_DELAY);
+        }
+    }
+
+    /// 每次只预上传一张相邻静态图片；按浏览方向最多保留三张纹理。
+    fn preload_texture(&mut self) {
+        if !self.visible || self.esperando.is_some() || self.image_transition.is_some() {
+            return;
+        }
+        let Some(gallery) = &self.galeria else { return };
+        let paths = gallery.preload_order(self.hacia, self.loop_gallery);
+        let mut retry = false;
+        let mut uploaded = false;
+        for path in paths {
+            let Some(result) = self.cargador.obtener(&path) else {
+                retry = true;
+                continue;
+            };
+            let Ok(foto) = result else { continue };
+            if foto.animada {
+                continue;
+            }
+            let Some(gpu) = self.gpu.as_mut() else { return };
+            if gpu.has_cached_texture(&path, &foto) {
+                continue;
+            }
+            if let Ok(textura) = gpu.subir(&foto.mapa) {
+                gpu.store_cached_texture(path, foto, textura);
+                uploaded = true;
+                break;
+            }
+        }
+        if retry || uploaded {
+            self.schedule_texture_preload();
+        }
+    }
+
+    /// 切换图片后更新信息条、结束旧的交叉淡化并请求新图。
     fn tras_mover(&mut self, movio: bool) {
         let Some(g) = &self.galeria else { return };
         let (n, total) = g.posicion();
         self.rotular(format!("{}  ·  {n} / {total}", nombre(g.actual())));
         if movio {
             self.zoom_animation = None;
+            // 连续切换时直接结束上一轮淡化，以当前目标图片作为下一次淡入的起点。
+            self.image_transition = None;
             self.giro = 0;
             self.pedir();
         }
@@ -771,6 +891,7 @@ impl App {
             return;
         }
         self.giro = (self.giro + 1) % 4;
+        self.image_transition = None;
         if let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == g.actual()) {
             // Se gira ya mismo lo que está a la vista; la versión a la medida justa llega enseguida.
             let vueltas = (self.giro + 4 - m.giro) % 4;
@@ -847,6 +968,7 @@ impl App {
 
     /// 开始缩放过渡；没有 GPU 或窗口不可见时直接跳到目标视图。
     fn start_zoom_animation(&mut self, target: Vista) {
+        self.image_transition = None;
         if !preferencias::zoom_animation()
             || !self.visible
             || self.gpu.is_none()
@@ -909,6 +1031,7 @@ impl App {
 
     pub fn arrastrar(&mut self, dx: i32, dy: i32) {
         self.zoom_animation = None;
+        self.image_transition = None;
         self.vista.arrastrar(dx as f64, dy as f64);
         match &self.gpu {
             Some(g) => g.repintar(),
@@ -953,6 +1076,7 @@ impl App {
         self.avanzar(); // por si una animación quedó en pausa
         if nuevo != self.tamano {
             self.zoom_animation = None;
+            self.image_transition = None;
             self.tamano = nuevo;
             self.vista.cambiar_ventana(nuevo);
             self.por_vaciar = true;
@@ -965,12 +1089,17 @@ impl App {
         if recargar && self.galeria.is_some() {
             self.pedir();
         }
+        self.schedule_texture_preload();
     }
 
     pub fn vencio(&mut self, temporizador: usize) {
         if temporizador == ventana::T_VUELO {
             self.terminar_vuelo();
             self.tras_presentar();
+            return;
+        }
+        if temporizador == ventana::T_PRELOAD {
+            self.preload_texture();
             return;
         }
         match temporizador {
@@ -1244,6 +1373,7 @@ impl App {
             self.leer_carpeta();
         }
         self.cargador.adelantar_vecinas();
+        self.schedule_texture_preload();
         dinamico::aceptar_arrastre(self.hwnd);
         if preferencias::error_config().is_some() || keymap::error().is_some() {
             self.rotular_por(textos().config_invalida.into(), DURACION_AVISO);
@@ -1267,6 +1397,34 @@ impl App {
         if !self.visible {
             return false;
         }
+        let now = Instant::now();
+        let mut previous_opacity = 0.0;
+        let fade_duration = image_fade_duration();
+        let fade_running = match &self.image_transition {
+            Some(transition) => {
+                let elapsed = now.saturating_duration_since(transition.started);
+                if elapsed >= fade_duration {
+                    false
+                } else {
+                    let t = elapsed.as_secs_f32() / fade_duration.as_secs_f32();
+                    // 新图保持不透明垫在下方，旧图线性淡出，视觉上等同于新旧图同时淡入淡出。
+                    let progress = t.clamp(0.0, 1.0);
+                    previous_opacity = 1.0 - progress;
+                    true
+                }
+            }
+            None => false,
+        };
+        if !fade_running {
+            if let Some(transition) = self.image_transition.take() {
+                if let (Some((path, foto, textura)), Some(gpu)) =
+                    (transition.recycled, self.gpu.as_mut())
+                {
+                    gpu.store_cached_texture(path, foto, textura);
+                }
+                self.schedule_texture_preload();
+            }
+        }
         let compuesta = self.gpu.as_ref().is_some_and(Gpu::es_compuesta);
         if self.transparente != compuesta {
             self.transparente = compuesta;
@@ -1284,7 +1442,6 @@ impl App {
         };
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
-        let now = Instant::now();
         let toast_snapshot = self.toast.snapshot(now);
         let mut ui_commands = Vec::new();
         if self.gpu.is_some() {
@@ -1327,64 +1484,24 @@ impl App {
             Some(Mostrada { completa: Completa::Pedida(desde, _), .. }) => Some(*desde),
             _ => None,
         };
+        let vista = self.vista;
+        let window = self.tamano;
         let mut foto = None;
         if let Some(m) = &mut self.mostrada {
             if m.textura.is_none() {
-                m.textura = gpu.subir(&m.foto.mapa).ok();
+                m.textura = gpu
+                    .take_cached_texture(&m.ruta, &m.foto)
+                    .or_else(|| gpu.subir(&m.foto.mapa).ok());
             }
-            let mapa = &m.foto.mapa;
-            let (w, h) = (mapa.ancho, mapa.alto);
-            let a_medida = (w, h)
-                == encajar(m.foto.original.0, m.foto.original.1, self.tamano.0, self.tamano.1);
-            let aligned =
-                self.vista.esta_ajustada() && a_medida && self.vista.escala() <= 1.0;
-            foto = if aligned {
-                // Píxel por píxel, en el mismo lugar donde la dejó GDI.
-                let x = (self.tamano.0 - w) / 2;
-                let y = (self.tamano.1 - h) / 2;
-                let textura = match &m.completa {
-                    Completa::Lista(t) if m.foto.animada => Some(t),
-                    _ => m.textura.as_ref(),
-                };
-                textura.map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
-            } else if self.vista.esta_ajustada()
-                && self.vista.escala() > 1.0
-                && !m.foto.animada
-                && let Some((target_w, target_h)) = scaled_target_size(&self.vista)
-                && target_w <= self.tamano.0
-                && target_h <= self.tamano.1
-            {
-                // 与 GDI 首帧保持相同的整数尺寸、位置和最近邻像素效果。
-                let key = (target_w, target_h);
-                if key == (w, h) {
-                    let x = (self.tamano.0 - w) / 2;
-                    let y = (self.tamano.1 - h) / 2;
-                    m.textura
-                        .as_ref()
-                        .map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
-                } else {
-                    if m.auto_textura.as_ref().map(|(k, _)| *k) != Some(key) {
-                        let escalado = gdi::scale_nearest(mapa, target_w, target_h);
-                        m.auto_textura = gpu.subir(&escalado).ok().map(|t| (key, t));
-                    }
-                    let x = (self.tamano.0 - target_w) / 2;
-                    let y = (self.tamano.1 - target_h) / 2;
-                    m.auto_textura.as_ref().map(|(_, t)| {
-                        (t, (x as f64, y as f64, target_w as f64, target_h as f64))
-                    })
-                }
-            } else {
-                let textura = match &m.completa {
-                    Completa::Lista(t) => Some(t),
-                    _ => m.textura.as_ref(),
-                };
-                let mut r = self.vista.rectangulo();
-                if self.vista.escala() == 1.0 {
-                    (r.0, r.1) = (r.0.round(), r.1.round());
-                }
-                textura.map(|t| (t, r))
-            };
+            foto = displayed_layer(m, &vista, window, gpu);
         }
+        let saliente = if fade_running {
+            self.image_transition
+                .as_ref()
+                .map(|transition| (&transition.previous.0, transition.previous.1))
+        } else {
+            None
+        };
 
         let expecting_loading = self
             .esperando
@@ -1417,6 +1534,8 @@ impl App {
         let escena = Escena {
             fondo,
             foto,
+            previous_photo_opacity: previous_opacity,
+            previous_photo: saliente,
             logo: en_bienvenida.then_some(animada.unwrap_or(Pose::QUIETA)),
             opacidad,
             mensaje: if en_bienvenida {
@@ -1430,7 +1549,8 @@ impl App {
             alpha_background,
             ui: Some(UiFrame::new(&ui_commands)),
         };
-        let sigue = cargando.is_some()
+        let sigue = fade_running
+            || cargando.is_some()
             || loading_running
             || animada.is_some()
             || zoom_running
@@ -1462,6 +1582,7 @@ impl App {
     /// El controlador se reinició o cambió la tarjeta: se empieza de nuevo.
     fn perder_gpu(&mut self) {
         self.zoom_animation = None;
+        self.image_transition = None;
         self.gpu = None;
         self.fallos_gpu += 1;
         self.soltar_texturas();
@@ -1469,12 +1590,74 @@ impl App {
     }
 
     fn soltar_texturas(&mut self) {
+        self.image_transition = None;
         if let Some(m) = &mut self.mostrada {
             m.textura = None;
             m.auto_textura = None;
             m.completa = Completa::No;
         }
     }
+}
+
+/// 当前图片实际要绘制的纹理与显示矩形；同时处理自动放大缓存和动画完整帧。
+fn displayed_layer<'a>(
+    m: &'a mut Mostrada,
+    vista: &Vista,
+    window: (usize, usize),
+    gpu: &Gpu,
+) -> Option<(&'a Textura, Rectangulo)> {
+    let mapa = &m.foto.mapa;
+    let (w, h) = (mapa.ancho, mapa.alto);
+    let a_medida = (w, h) == encajar(m.foto.original.0, m.foto.original.1, window.0, window.1);
+    let aligned = vista.esta_ajustada() && a_medida && vista.escala() <= 1.0;
+    if aligned {
+        // 像素对齐，与 GDI 首帧保持相同的位置。
+        let x = (window.0 - w) / 2;
+        let y = (window.1 - h) / 2;
+        let textura = match &m.completa {
+            Completa::Lista(t) if m.foto.animada => Some(t),
+            _ => m.textura.as_ref(),
+        };
+        return textura.map(|t| (t, (x as f64, y as f64, w as f64, h as f64)));
+    }
+    if vista.esta_ajustada()
+        && vista.escala() > 1.0
+        && !m.foto.animada
+        && let Some((target_w, target_h)) = scaled_target_size(vista)
+        && target_w <= window.0
+        && target_h <= window.1
+    {
+        // 与 GDI 首帧保持相同的整数尺寸、位置和最近邻像素效果。
+        let key = (target_w, target_h);
+        if key == (w, h) {
+            let x = (window.0 - w) / 2;
+            let y = (window.1 - h) / 2;
+            return m.textura.as_ref().map(|t| (t, (x as f64, y as f64, w as f64, h as f64)));
+        }
+        if m.auto_textura.as_ref().map(|(k, _)| *k) != Some(key) {
+            let escalado = gdi::scale_nearest(mapa, target_w, target_h);
+            m.auto_textura = gpu.subir(&escalado).ok().map(|t| (key, t));
+        }
+        let x = (window.0 - target_w) / 2;
+        let y = (window.1 - target_h) / 2;
+        return m.auto_textura.as_ref().map(|(_, t)| {
+            (t, (x as f64, y as f64, target_w as f64, target_h as f64))
+        });
+    }
+    let textura = match &m.completa {
+        Completa::Lista(t) => Some(t),
+        _ => m.textura.as_ref(),
+    };
+    let mut r = vista.rectangulo();
+    if vista.escala() == 1.0 {
+        (r.0, r.1) = (r.0.round(), r.1.round());
+    }
+    textura.map(|t| (t, r))
+}
+
+/// 从配置读取图片切换过渡时长；设为 0 时不创建过渡。
+fn image_fade_duration() -> Duration {
+    Duration::from_millis(preferencias::image_transition_duration() as u64)
 }
 
 fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {

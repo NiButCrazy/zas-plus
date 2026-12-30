@@ -71,6 +71,7 @@
 - 命令行支持 `--reset`：将 `config.toml`、`input.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 下保存的窗口状态（以及旧版设置值），执行后直接退出，不打开窗口。
 - 示例配置见仓库根目录的 `config.example.toml`。
 - `zoom_animation`（默认 `true`）：是否启用缩放过渡动画；设为 `false` 时为梯度式缩放。
+- `image_transition_duration`（默认 `150`）：图片切换过渡时长，单位毫秒，范围 `0`~`10000`；默认开启，设为 `0` 关闭过渡并直接切换图片。
 - `auto_zoom_threshold`（默认 `512`）：自动缩放阈值，按图片长边判断；长边小于该值时放大到该值（最高 3200%，且不超过窗口可显示范围），长边大于等于该值时不自动缩放；设为 `0` 表示关闭自动缩放。
 - `titleless`（默认 `false`）：是否默认去掉窗口标题栏；只移除标题栏，保留系统边框、窗口阴影和原生拖动边缘缩放能力。快捷键 `toggle_titleless` 可在当前会话临时切换，不写回配置文件。
 - `show_title_app_name`（默认 `false`）：标题栏文件名后是否显示“ - Zas”；默认只显示文件名。
@@ -98,7 +99,7 @@
 - `ModoVentana`（`DWORD`）：上次使用的窗口模式（`1` 为窗口，`0` 为全屏）；仅当 `open_mode = "last"` 时读取。
 - `Presentado`（`DWORD`）：是否已经显示过首次使用提示；首次使用后写入 `1`。
 
-旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`auto_zoom_threshold`、`titleless`、`show_title_app_name`、`loop_gallery`、`repeat_animation`、`menu_theme`、`[background]`）均只从 `config.toml` 读取。
+旧版设置值 `EfectoApertura`、`AlAbrir`、`Idioma`、`ColorFondo`、`Transparencia` 当前版本不再读取，只会在执行 `--reset` 时删除。其余用户设置（`language`、`open_mode`、`opening_effect`、`zoom_animation`、`image_transition_duration`、`auto_zoom_threshold`、`titleless`、`show_title_app_name`、`loop_gallery`、`repeat_animation`、`menu_theme`、`[background]`）均只从 `config.toml` 读取。
 
 ### 6. 32 位图像透明背景
 

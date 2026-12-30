@@ -113,6 +113,8 @@ pub struct Config {
     pub efecto: bool,
     /// 是否启用缩放过渡动画，默认开启。
     pub zoom_animation: bool,
+    /// 图片切换过渡时长，单位毫秒，默认 150；0 表示关闭过渡。
+    pub image_transition_duration: u32,
     /// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
     pub auto_zoom_threshold: u32,
     /// 是否默认使用无标题栏窗口（仅去掉标题栏，保留系统边框）。
@@ -135,6 +137,7 @@ impl Default for Config {
             idioma: Idioma::Automatico,
             efecto: false,
             zoom_animation: true,
+            image_transition_duration: 150,
             auto_zoom_threshold: 512,
             titleless: false,
             show_title_app_name: false,
@@ -262,6 +265,9 @@ fn parsear(texto: &str) -> Result<Config, String> {
     if let Some(v) = tabla.get("zoom_animation").and_then(|v| v.as_bool()) {
         c.zoom_animation = v;
     }
+    if let Some(v) = tabla.get("image_transition_duration").and_then(|v| v.as_integer()) {
+        c.image_transition_duration = v.clamp(0, 10_000) as u32;
+    }
     if let Some(v) = tabla.get("auto_zoom_threshold").and_then(|v| v.as_integer()) {
         c.auto_zoom_threshold = v.clamp(0, u32::MAX as i64) as u32;
     }
@@ -353,6 +359,11 @@ pub fn efecto() -> bool {
 /// 是否启用缩放过渡动画。
 pub fn zoom_animation() -> bool {
     config().zoom_animation
+}
+
+/// 图片切换过渡时长，单位毫秒；0 表示关闭过渡。
+pub fn image_transition_duration() -> u32 {
+    config().image_transition_duration
 }
 
 /// 自动缩放的长边阈值，默认 512px；0 表示关闭自动缩放。
@@ -516,6 +527,7 @@ mod pruebas {
             open_mode = "window"
             opening_effect = true
             zoom_animation = false
+            image_transition_duration = 320
             auto_zoom_threshold = 768
             titleless = true
             show_title_app_name = true
@@ -532,6 +544,7 @@ mod pruebas {
         assert_eq!(c.al_abrir, AlAbrir::Ventana);
         assert!(c.efecto);
         assert!(!c.zoom_animation);
+        assert_eq!(c.image_transition_duration, 320);
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
         assert!(c.show_title_app_name);
@@ -553,6 +566,10 @@ mod pruebas {
         assert_eq!(c.aspecto.transparencia, 0);
         let c = parsear("auto_zoom_threshold = -5").unwrap();
         assert_eq!(c.auto_zoom_threshold, 0);
+        let c = parsear("image_transition_duration = -10").unwrap();
+        assert_eq!(c.image_transition_duration, 0);
+        let c = parsear("image_transition_duration = 99999").unwrap();
+        assert_eq!(c.image_transition_duration, 10_000);
     }
 
     #[test]

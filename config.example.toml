@@ -15,6 +15,9 @@ opening_effect = false
 # 是否启用缩放过渡动画
 zoom_animation = true
 
+# 图片切换过渡时长，单位毫秒；默认 150（开启），范围 0~10000，设为 0 关闭过渡
+image_transition_duration = 150
+
 # 自动缩放阈值：按图片长边判断，长边小于该值的图片会放大到该值（默认 512；设为 0 关闭自动缩放）
 auto_zoom_threshold = 512
 
