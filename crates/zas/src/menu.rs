@@ -23,6 +23,7 @@ pub enum Accion {
     AlphaMode(AlphaMode),
     Idioma(Idioma),
     Configuracion,
+    ErroresConfig,
     Cerrar,
     VerSiHayNueva,
 }
@@ -37,6 +38,10 @@ pub struct Estado {
     pub loop_gallery: bool,
     /// 图片信息面板是否显示。
     pub info_panel: bool,
+    /// 是否存在配置或快捷键错误。
+    pub has_config_errors: bool,
+    /// 配置错误面板是否显示。
+    pub config_errors_visible: bool,
     pub aspecto: Aspecto,
     pub alpha_mode: AlphaMode,
     pub idioma: Idioma,
@@ -116,6 +121,9 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         renglon(s, idioma::nombre(i), e.idioma == i, Accion::Idioma(i))?;
     }
     renglon(menu, t.configuracion, false, Accion::Configuracion)?;
+    if e.has_config_errors {
+        renglon(menu, t.config_errors_menu, e.config_errors_visible, Accion::ErroresConfig)?;
+    }
     separar()?;
     renglon(menu, t.cerrar, false, Accion::Cerrar)?;
     separar()?;

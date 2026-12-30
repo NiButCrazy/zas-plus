@@ -1,5 +1,6 @@
 //! Estado del visor: qué foto se ve, cómo, y qué falta cargar.
 
+use crate::config_errors_panel::ConfigErrorPanel;
 use crate::exif_panel::{self, ExifPanel};
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
@@ -114,6 +115,8 @@ pub struct App {
     overlay: ViewportOverlay,
     /// 左上角可切换的图片信息面板。
     info_panel: ExifPanel,
+    /// 右上角显示配置与快捷键错误记录的面板。
+    config_errors_panel: ConfigErrorPanel,
     cargador: Cargador,
     galeria: Option<Galeria>,
     /// Movimiento pedido antes de terminar de leer la carpeta.
@@ -174,6 +177,8 @@ impl App {
         gpu_pedida: bool,
     ) -> Self {
         let tamano = ventana::tamano(hwnd);
+        let mut config_errors = preferencias::errores_config().to_vec();
+        config_errors.extend_from_slice(keymap::errors());
         Self {
             hwnd,
             buzon,
@@ -182,6 +187,7 @@ impl App {
             loop_gallery: preferencias::loop_gallery(),
             overlay: ViewportOverlay::new(),
             info_panel: ExifPanel::new(),
+            config_errors_panel: ConfigErrorPanel::new(config_errors),
             cargador,
             galeria: None,
             movimiento_pendiente: 0,
@@ -674,6 +680,30 @@ impl App {
     /// 信息面板是否处于显示状态（含正在退出淡出的瞬间由 `is_visible` 区分）。
     pub fn info_visible(&self) -> bool {
         self.info_panel.is_visible()
+    }
+
+    /// 是否存在配置或快捷键错误。
+    pub fn has_config_errors(&self) -> bool {
+        self.config_errors_panel.has_errors()
+    }
+
+    /// 配置错误面板是否处于显示状态。
+    pub fn config_errors_visible(&self) -> bool {
+        self.config_errors_panel.is_visible()
+    }
+
+    /// 右键菜单切换右上角配置错误面板。
+    pub fn toggle_config_errors_panel(&mut self) {
+        if !self.config_errors_panel.has_errors() {
+            return;
+        }
+        let now = Instant::now();
+        if self.config_errors_panel.is_visible() {
+            self.config_errors_panel.hide(now, true);
+        } else {
+            self.config_errors_panel.show(now);
+        }
+        self.pintar();
     }
 
     /// 快捷键或右键菜单切换左上角图片信息面板。
@@ -1308,8 +1338,19 @@ impl App {
         self.cargador.adelantar_vecinas();
         self.schedule_texture_preload();
         dinamico::aceptar_arrastre(self.hwnd);
-        if preferencias::error_config().is_some() || keymap::error().is_some() {
-            self.rotular_por(textos().config_invalida.into(), DURACION_AVISO);
+        let config_error = !preferencias::errores_config().is_empty();
+        let keymap_error = !keymap::errors().is_empty();
+        if config_error || keymap_error {
+            self.config_errors_panel.show(Instant::now());
+            let mensaje = match (config_error, keymap_error, preferencias::fallback_config()) {
+                (true, true, _) => textos().config_errores_ambos,
+                (true, false, true) => textos().config_invalida,
+                (true, false, false) => textos().config_campos_invalidos,
+                (false, true, _) => textos().keymap_invalida,
+                (false, false, _) => unreachable!(),
+            };
+            self.rotular_por(mensaje.into(), DURACION_AVISO);
+            self.pintar();
         } else if self.galeria.is_some() && preferencias::estrenar() {
             self.rotular_por(textos().aviso_menu.into(), DURACION_AVISO);
         }
@@ -1361,10 +1402,24 @@ impl App {
         } else {
             None
         };
+        let config_errors_snapshot = if self.gpu.is_some() {
+            self.config_errors_panel.snapshot(
+                now,
+                self.tamano,
+                density,
+                textos().config_errors_title,
+                textos().config_errors_more,
+            )
+        } else {
+            None
+        };
         let toast_snapshot = self.overlay.toast_snapshot(now);
         let mut ui_commands = Vec::new();
         if self.gpu.is_some() {
             if let Some(snapshot) = info_snapshot.as_ref() {
+                snapshot.commands(&mut ui_commands);
+            }
+            if let Some(snapshot) = config_errors_snapshot.as_ref() {
                 snapshot.commands(&mut ui_commands);
             }
             if !self.en_bienvenida() {
@@ -1377,6 +1432,8 @@ impl App {
         }
         let overlay_running = self.gpu.is_some() && self.overlay.is_animating(now);
         let info_running = self.gpu.is_some() && self.info_panel.is_animating(now);
+        let config_errors_running =
+            self.gpu.is_some() && self.config_errors_panel.is_animating(now);
         let Some(gpu) = &mut self.gpu else {
             let base = self
                 .mostrada
@@ -1472,6 +1529,7 @@ impl App {
             || zoom_running
             || overlay_running
             || info_running
+            || config_errors_running
             || rotulo_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,

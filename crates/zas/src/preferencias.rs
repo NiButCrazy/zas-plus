@@ -12,6 +12,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::RECT;
 use windows::core::{PCWSTR, s, w};
 use zas_nucleo::marca::TINTA;
@@ -152,14 +153,17 @@ impl Default for Config {
 
 static CONFIG: OnceLock<Config> = OnceLock::new();
 static ARCHIVO: OnceLock<Option<PathBuf>> = OnceLock::new();
-static ERROR_CONFIG: OnceLock<String> = OnceLock::new();
+static ERRORES_CONFIG: OnceLock<Vec<String>> = OnceLock::new();
+static CONFIG_FALLBACK: AtomicBool = AtomicBool::new(false);
 
 /// Carga la configuración una sola vez. `ruta` viene de `--config` y `sin_config` de
 /// `--no-config`; ninguno de los dos se guarda en disco.
 pub fn iniciar(ruta: Option<&Path>, sin_config: bool) {
-    let (config, archivo) = cargar(ruta, sin_config);
+    let (config, archivo, errores, fallback) = cargar(ruta, sin_config);
     let _ = ARCHIVO.set(archivo);
     let _ = CONFIG.set(config);
+    let _ = ERRORES_CONFIG.set(errores);
+    CONFIG_FALLBACK.store(fallback, Ordering::Relaxed);
 }
 
 /// Ruta del archivo que se está usando, lista para abrirla desde el menú. Si se indicó con
@@ -190,9 +194,14 @@ pub fn directorio_para_abrir() -> Option<PathBuf> {
     Some(std::path::absolute(padre).unwrap_or_else(|_| padre.to_path_buf()))
 }
 
-/// Texto del error de configuración, si lo hubo. El detalle completo no se enseña en pantalla.
-pub fn error_config() -> Option<&'static str> {
-    ERROR_CONFIG.get().map(String::as_str)
+/// 配置读取或字段校验产生的全部错误，供启动提示和错误面板使用。
+pub fn errores_config() -> &'static [String] {
+    ERRORES_CONFIG.get().map(Vec::as_slice).unwrap_or(&[])
+}
+
+/// config.toml 是否因无法读取或语法错误而整份回退默认值。
+pub fn fallback_config() -> bool {
+    CONFIG_FALLBACK.load(Ordering::Relaxed)
 }
 
 fn config() -> Config {
@@ -204,36 +213,35 @@ fn ruta_por_defecto() -> Option<PathBuf> {
     Some(PathBuf::from(appdata).join("Zas").join("config.toml"))
 }
 
-fn cargar(ruta: Option<&Path>, sin_config: bool) -> (Config, Option<PathBuf>) {
+fn cargar(ruta: Option<&Path>, sin_config: bool) -> (Config, Option<PathBuf>, Vec<String>, bool) {
     if sin_config {
-        return (Config::default(), None);
+        return (Config::default(), None, Vec::new(), false);
     }
     let (ruta, explicita) = match ruta {
         Some(r) => (r.to_path_buf(), true),
         None => match ruta_por_defecto() {
             Some(r) => (r, false),
-            None => return (Config::default(), None),
+            None => return (Config::default(), None, Vec::new(), false),
         },
     };
     let archivo = Some(ruta.clone());
     match fs::read_to_string(&ruta) {
-        Ok(texto) => match parsear(&texto) {
-            Ok(c) => (c, archivo),
-            Err(e) => {
-                let _ = ERROR_CONFIG.set(format!("{}: {e}", ruta.display()));
-                (Config::default(), archivo)
-            }
+        Ok(texto) => match parsear_detallado(&texto) {
+            Ok((c, errores)) => (c, archivo, errores, false),
+            Err(e) => (Config::default(), archivo, vec![e], true),
         },
         Err(e) if e.kind() == ErrorKind::NotFound => {
             if !explicita {
                 crear_por_defecto(&ruta);
             }
-            (Config::default(), archivo)
+            (Config::default(), archivo, Vec::new(), false)
         }
-        Err(e) => {
-            let _ = ERROR_CONFIG.set(format!("{}: {e}", ruta.display()));
-            (Config::default(), archivo)
-        }
+        Err(e) => (
+            Config::default(),
+            archivo,
+            vec![format!("config.toml：无法读取：{e}")],
+            true,
+        ),
     }
 }
 
@@ -246,61 +254,197 @@ fn crear_por_defecto(ruta: &Path) {
     let _ = fs::write(ruta, PLANTILLA);
 }
 
+#[cfg(test)]
 fn parsear(texto: &str) -> Result<Config, String> {
-    let tabla: toml::Table = toml::from_str(texto).map_err(|e| e.to_string())?;
+    parsear_detallado(texto).map(|(config, _)| config)
+}
+
+const CLAVES_CONFIG: [&str; 12] = [
+    "language",
+    "open_mode",
+    "opening_effect",
+    "zoom_animation",
+    "image_transition_duration",
+    "auto_zoom_threshold",
+    "titleless",
+    "show_title_app_name",
+    "loop_gallery",
+    "repeat_animation",
+    "menu_theme",
+    "background",
+];
+const CLAVES_BACKGROUND: [&str; 2] = ["color", "opacity"];
+
+/// 解析配置并收集可继续启动的诊断信息：语法错误返回 `Err`，字段值或类型问题返回错误列表。
+fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
+    let tabla: toml::Table =
+        toml::from_str(texto).map_err(|e| formatear_error_toml(texto, &e))?;
     let mut c = Config::default();
-    if let Some(v) = tabla.get("language").and_then(|v| v.as_str())
-        && let Some(i) = idioma_de(v)
-    {
-        c.idioma = i;
+    let mut errores = Vec::new();
+    for clave in tabla.keys() {
+        if !CLAVES_CONFIG.contains(&clave.as_str()) {
+            errores.push(format!("config.toml：未知配置项 “{clave}”"));
+        }
     }
-    if let Some(v) = tabla.get("open_mode").and_then(|v| v.as_str())
-        && let Some(m) = al_abrir_de(v)
-    {
-        c.al_abrir = m;
+    if let Some(valor) = leer_cadena(&tabla, "language", "language", &mut errores) {
+        match idioma_de(valor) {
+            Some(i) => c.idioma = i,
+            None => errores.push(format!("config.toml：language 的值无效：“{valor}”")),
+        }
     }
-    if let Some(v) = tabla.get("opening_effect").and_then(|v| v.as_bool()) {
+    if let Some(valor) = leer_cadena(&tabla, "open_mode", "open_mode", &mut errores) {
+        match al_abrir_de(valor) {
+            Some(m) => c.al_abrir = m,
+            None => errores.push(format!("config.toml：open_mode 的值无效：“{valor}”")),
+        }
+    }
+    if let Some(v) = leer_booleano(&tabla, "opening_effect", "opening_effect", &mut errores) {
         c.efecto = v;
     }
-    if let Some(v) = tabla.get("zoom_animation").and_then(|v| v.as_bool()) {
+    if let Some(v) = leer_booleano(&tabla, "zoom_animation", "zoom_animation", &mut errores) {
         c.zoom_animation = v;
     }
-    if let Some(v) = tabla.get("image_transition_duration").and_then(|v| v.as_integer()) {
-        c.image_transition_duration = v.clamp(0, 10_000) as u32;
+    if let Some(v) = leer_entero(
+        &tabla,
+        "image_transition_duration",
+        "image_transition_duration",
+        &mut errores,
+    ) {
+        let limitado = v.clamp(0, 10_000);
+        if limitado != v {
+            errores.push(format!(
+                "config.toml：image_transition_duration 超出范围 0~10000，已按 {limitado} 处理"
+            ));
+        }
+        c.image_transition_duration = limitado as u32;
     }
-    if let Some(v) = tabla.get("auto_zoom_threshold").and_then(|v| v.as_integer()) {
-        c.auto_zoom_threshold = v.clamp(0, u32::MAX as i64) as u32;
+    if let Some(v) =
+        leer_entero(&tabla, "auto_zoom_threshold", "auto_zoom_threshold", &mut errores)
+    {
+        let limitado = v.clamp(0, u32::MAX as i64);
+        if limitado != v {
+            errores.push(format!(
+                "config.toml：auto_zoom_threshold 超出范围，已按 {limitado} 处理"
+            ));
+        }
+        c.auto_zoom_threshold = limitado as u32;
     }
-    if let Some(v) = tabla.get("titleless").and_then(|v| v.as_bool()) {
+    if let Some(v) = leer_booleano(&tabla, "titleless", "titleless", &mut errores) {
         c.titleless = v;
     }
-    if let Some(v) = tabla.get("show_title_app_name").and_then(|v| v.as_bool()) {
+    if let Some(v) =
+        leer_booleano(&tabla, "show_title_app_name", "show_title_app_name", &mut errores)
+    {
         c.show_title_app_name = v;
     }
-    if let Some(v) = tabla.get("loop_gallery").and_then(|v| v.as_bool()) {
+    if let Some(v) = leer_booleano(&tabla, "loop_gallery", "loop_gallery", &mut errores) {
         c.loop_gallery = v;
     }
-    if let Some(v) = tabla.get("repeat_animation").and_then(|v| v.as_str())
-        && let Some(r) = repeat_animation_de(v)
+    if let Some(valor) =
+        leer_cadena(&tabla, "repeat_animation", "repeat_animation", &mut errores)
     {
-        c.repeat_animation = r;
-    }
-    if let Some(v) = tabla.get("menu_theme").and_then(|v| v.as_str())
-        && let Some(t) = menu_theme_de(v)
-    {
-        c.menu_theme = t;
-    }
-    if let Some(bg) = tabla.get("background").and_then(|v| v.as_table()) {
-        if let Some(color) = bg.get("color").and_then(|v| v.as_str())
-            && let Some(rgb) = color_de(color)
-        {
-            c.aspecto.color = rgb;
-        }
-        if let Some(op) = bg.get("opacity").and_then(|v| v.as_integer()) {
-            c.aspecto.transparencia = op.clamp(0, 90) as u8;
+        match repeat_animation_de(valor) {
+            Some(r) => c.repeat_animation = r,
+            None => errores.push(format!("config.toml：repeat_animation 的值无效：“{valor}”")),
         }
     }
-    Ok(c)
+    if let Some(valor) = leer_cadena(&tabla, "menu_theme", "menu_theme", &mut errores) {
+        match menu_theme_de(valor) {
+            Some(t) => c.menu_theme = t,
+            None => errores.push(format!("config.toml：menu_theme 的值无效：“{valor}”")),
+        }
+    }
+    if let Some(valor) = tabla.get("background") {
+        match valor.as_table() {
+            Some(bg) => {
+                for clave in bg.keys() {
+                    if !CLAVES_BACKGROUND.contains(&clave.as_str()) {
+                        errores.push(format!("config.toml：未知配置项 “background.{clave}”"));
+                    }
+                }
+                if let Some(color) =
+                    leer_cadena(bg, "color", "background.color", &mut errores)
+                {
+                    match color_de(color) {
+                        Some(rgb) => c.aspecto.color = rgb,
+                        None => errores.push(format!(
+                            "config.toml：background.color 格式无效：“{color}”（应为 #RRGGBB）"
+                        )),
+                    }
+                }
+                if let Some(op) = leer_entero(bg, "opacity", "background.opacity", &mut errores) {
+                    let limitado = op.clamp(0, 90);
+                    if limitado != op {
+                        errores.push(format!(
+                            "config.toml：background.opacity 超出范围 0~90，已按 {limitado} 处理"
+                        ));
+                    }
+                    c.aspecto.transparencia = limitado as u8;
+                }
+            }
+            None => errores.push("config.toml：background 应为表".into()),
+        }
+    }
+    Ok((c, errores))
+}
+
+fn formatear_error_toml(texto: &str, error: &toml::de::Error) -> String {
+    let mensaje = error.message().replace('\n', " ");
+    if let Some(span) = error.span() {
+        let hasta = span.start.min(texto.len());
+        let linea = texto.bytes().take(hasta).filter(|b| *b == b'\n').count() + 1;
+        format!("config.toml 第 {linea} 行：{mensaje}")
+    } else {
+        format!("config.toml：{mensaje}")
+    }
+}
+
+fn leer_cadena<'a>(
+    tabla: &'a toml::Table,
+    clave: &str,
+    nombre: &str,
+    errores: &mut Vec<String>,
+) -> Option<&'a str> {
+    let valor = tabla.get(clave)?;
+    match valor.as_str() {
+        Some(texto) => Some(texto),
+        None => {
+            errores.push(format!("config.toml：{nombre} 应为字符串"));
+            None
+        }
+    }
+}
+
+fn leer_booleano(
+    tabla: &toml::Table,
+    clave: &str,
+    nombre: &str,
+    errores: &mut Vec<String>,
+) -> Option<bool> {
+    let valor = tabla.get(clave)?;
+    match valor.as_bool() {
+        Some(b) => Some(b),
+        None => {
+            errores.push(format!("config.toml：{nombre} 应为 true 或 false"));
+            None
+        }
+    }
+}
+
+fn leer_entero(
+    tabla: &toml::Table,
+    clave: &str,
+    nombre: &str,
+    errores: &mut Vec<String>,
+) -> Option<i64> {
+    let valor = tabla.get(clave)?;
+    match valor.as_integer() {
+        Some(n) => Some(n),
+        None => {
+            errores.push(format!("config.toml：{nombre} 应为整数"));
+            None
+        }
+    }
 }
 
 fn idioma_de(texto: &str) -> Option<Idioma> {
@@ -602,11 +746,31 @@ mod pruebas {
 
     #[test]
     fn la_plantilla_por_defecto_es_valida() {
-        assert_eq!(parsear(PLANTILLA).unwrap(), Config::default());
+        let (config, errores) = parsear_detallado(PLANTILLA).unwrap();
+        assert_eq!(config, Config::default());
+        assert!(errores.is_empty(), "{errores:?}");
     }
 
     #[test]
     fn un_error_de_sintaxis_no_rompe_el_arranque() {
-        assert!(parsear("language = ").is_err());
+        let error = parsear("language = \"auto\"\nbroken = ").unwrap_err();
+        assert!(error.contains("config.toml 第 2 行"), "{error}");
+    }
+
+    #[test]
+    fn registra_campos_desconocidos_y_valores_invalidos() {
+        let (config, errores) = parsear_detallado(
+            "language = \"xx\"\nunknown = 1\ntitleless = \"yes\"\n[background]\ncolor = \"bad\"\nopacity = 99\n",
+        )
+        .unwrap();
+        assert_eq!(config.idioma, Idioma::Automatico);
+        assert!(!config.titleless);
+        assert_eq!(config.aspecto.transparencia, 90);
+        assert_eq!(errores.len(), 5, "{errores:?}");
+        assert!(errores.iter().any(|e| e.contains("language 的值无效")));
+        assert!(errores.iter().any(|e| e.contains("未知配置项 “unknown”")));
+        assert!(errores.iter().any(|e| e.contains("titleless 应为 true 或 false")));
+        assert!(errores.iter().any(|e| e.contains("background.color 格式无效")));
+        assert!(errores.iter().any(|e| e.contains("background.opacity 超出范围")));
     }
 }

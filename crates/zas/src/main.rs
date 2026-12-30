@@ -17,6 +17,7 @@ mod actions;
 mod adelanto;
 mod apertura;
 mod app;
+mod config_errors_panel;
 mod clipboard;
 mod compositor;
 mod dinamico;

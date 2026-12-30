@@ -49,6 +49,12 @@ pub struct Textos {
     pub invitacion: &'static str,
     pub aviso_menu: &'static str,
     pub config_invalida: &'static str,
+    pub config_campos_invalidos: &'static str,
+    pub keymap_invalida: &'static str,
+    pub config_errores_ambos: &'static str,
+    pub config_errors_title: &'static str,
+    pub config_errors_menu: &'static str,
+    pub config_errors_more: &'static str,
     pub sin_translucido: &'static str,
     pub sin_ventana: &'static str,
 
@@ -115,7 +121,13 @@ pub struct Textos {
 static ESPANOL: Textos = Textos {
     invitacion: "Soltá una imagen acá, o hacé clic para elegirla",
     aviso_menu: "Clic derecho: ventana, fondo y más opciones",
-    config_invalida: "No se pudo leer la configuración; se usan los valores de fábrica",
+    config_invalida: "No se pudo leer o analizar config.toml; se usan los valores de fábrica",
+    config_campos_invalidos: "Algunos campos de config.toml no son válidos; se usan sus valores por defecto",
+    keymap_invalida: "input.toml tiene líneas no válidas; se ignoran y el resto sigue activo",
+    config_errores_ambos: "config.toml e input.toml tienen errores; mira el panel",
+    config_errors_title: "Errores de configuración",
+    config_errors_menu: "Errores de configuración",
+    config_errors_more: "… {n} líneas más sin mostrar",
     sin_translucido: "Esta PC no admite el fondo traslúcido",
     sin_ventana: "Zas no pudo abrir su ventana.",
 
@@ -189,7 +201,13 @@ static ESPANOL: Textos = Textos {
 static INGLES: Textos = Textos {
     invitacion: "Drop an image here, or click to choose one",
     aviso_menu: "Right-click for window, background and more options",
-    config_invalida: "Could not read the configuration; using factory defaults",
+    config_invalida: "Could not read or parse config.toml; using factory defaults",
+    config_campos_invalidos: "Some fields in config.toml are invalid; using their defaults",
+    keymap_invalida: "input.toml has invalid lines; they are ignored and the rest stays active",
+    config_errores_ambos: "config.toml and input.toml have errors; see the panel",
+    config_errors_title: "Configuration errors",
+    config_errors_menu: "Configuration errors",
+    config_errors_more: "… {n} more lines not shown",
     sin_translucido: "This PC does not support the translucent background",
     sin_ventana: "Zas could not open its window.",
 
@@ -263,7 +281,13 @@ static INGLES: Textos = Textos {
 static ZHCN: Textos = Textos {
     invitacion: "将图片拖到此处，或点击选择一张",
     aviso_menu: "右键点击可设置窗口、背景等更多选项",
-    config_invalida: "配置文件无法读取，已使用默认设置",
+    config_invalida: "config.toml 无法读取或解析，已使用默认设置",
+    config_campos_invalidos: "config.toml 部分配置项无效，已使用对应默认值",
+    keymap_invalida: "input.toml 有误，已忽略无效行，其余绑定继续生效",
+    config_errores_ambos: "config.toml 与 input.toml 有误，详情见右上角",
+    config_errors_title: "配置错误",
+    config_errors_menu: "配置错误",
+    config_errors_more: "… 另有 {n} 行未显示",
     sin_translucido: "此电脑不支持半透明背景",
     sin_ventana: "Zas 无法打开其窗口。",
 

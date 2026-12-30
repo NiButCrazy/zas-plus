@@ -121,18 +121,16 @@ struct Parsed {
 }
 
 static KEYMAP: OnceLock<Keymap> = OnceLock::new();
-static ERROR: OnceLock<String> = OnceLock::new();
+static ERRORES: OnceLock<Vec<String>> = OnceLock::new();
 static ARCHIVO: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// 加载快捷键配置。`config_path` 为 `--config` 时，`input.toml` 放在同一目录。
 pub fn iniciar(config_path: Option<&Path>, no_config: bool) {
     let archivo = if no_config { None } else { input_path(config_path) };
     let _ = ARCHIVO.set(archivo);
-    let (keymap, error) = load(config_path, no_config);
+    let (keymap, errors) = load(config_path, no_config);
     let _ = KEYMAP.set(keymap);
-    if let Some(error) = error {
-        let _ = ERROR.set(error);
-    }
+    let _ = ERRORES.set(errors);
 }
 
 /// 快捷键配置文件路径；文件不存在时生成默认模板。使用 `--no-config` 时没有配置文件。
@@ -144,9 +142,9 @@ pub fn archivo_para_editar() -> Option<PathBuf> {
     Some(ruta)
 }
 
-/// 快捷键配置的解析错误，供启动后的界面提示使用。
-pub fn error() -> Option<&'static str> {
-    ERROR.get().map(String::as_str)
+/// 快捷键配置的解析错误列表，供启动后的界面提示和错误面板使用。
+pub fn errors() -> &'static [String] {
+    ERRORES.get().map(Vec::as_slice).unwrap_or(&[])
 }
 
 /// 恢复默认快捷键模板；`--reset` 时调用。
@@ -168,34 +166,37 @@ fn input_path(config_path: Option<&Path>) -> Option<PathBuf> {
     default_path()
 }
 
-fn load(config_path: Option<&Path>, no_config: bool) -> (Keymap, Option<String>) {
+fn load(config_path: Option<&Path>, no_config: bool) -> (Keymap, Vec<String>) {
     if no_config {
-        return (parse(TEMPLATE).keymap, None);
+        return (parse(TEMPLATE).keymap, Vec::new());
     }
     let Some(path) = input_path(config_path) else {
-        return (parse(TEMPLATE).keymap, None);
+        return (parse(TEMPLATE).keymap, Vec::new());
     };
+    let nombre = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "input.toml".into());
     match fs::read_to_string(&path) {
         Ok(text) => {
             let parsed = parse(&text);
-            let error = (!parsed.errors.is_empty()).then(|| {
-                format!("{}: {}", path.display(), parsed.errors.join("; "))
-            });
-            (parsed.keymap, error)
+            let errors = parsed
+                .errors
+                .into_iter()
+                .map(|error| format!("{nombre}：{error}"))
+                .collect();
+            (parsed.keymap, errors)
         }
         Err(e) if e.kind() == ErrorKind::NotFound => {
             if crear_por_defecto(&path).is_err() {
                 return (
                     parse(TEMPLATE).keymap,
-                    Some(format!("{}: 无法创建默认快捷键配置", path.display())),
+                    vec![format!("{nombre}：无法创建默认快捷键配置")],
                 );
             }
-            (parse(TEMPLATE).keymap, None)
+            (parse(TEMPLATE).keymap, Vec::new())
         }
-        Err(e) => (
-            parse(TEMPLATE).keymap,
-            Some(format!("{}: {e}", path.display())),
-        ),
+        Err(e) => (parse(TEMPLATE).keymap, vec![format!("{nombre}：无法读取：{e}")]),
     }
 }
 
@@ -580,6 +581,14 @@ mod pruebas {
     fn las_comillas_sin_cerrar_son_error() {
         let parsed = parse("Ctrl+Shift+E open_with \"C:\\Program Files\\App\\app.exe\n");
         assert_eq!(parsed.errors.len(), 1);
+    }
+
+    #[test]
+    fn los_errores_conservan_linea_y_motivo() {
+        let parsed = parse("R rotate\nQ unknown 1\n");
+        assert_eq!(parsed.errors.len(), 1);
+        assert!(parsed.errors[0].contains("第 2 行"), "{:?}", parsed.errors);
+        assert!(parsed.errors[0].contains("未知函数 unknown"), "{:?}", parsed.errors);
     }
 
     #[test]
