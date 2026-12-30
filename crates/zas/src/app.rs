@@ -96,8 +96,8 @@ struct Mostrada {
 /// La versión a escala real solo se carga cuando se hace zoom.
 enum Completa {
     No,
-    /// Desde cuándo, y con qué número: la respuesta a un pedido anterior ya no sirve.
-    Pedida(Instant, u64),
+    /// 请求编号：之前的请求响应已经失效。
+    Pedida(u64),
     Lista(Textura),
     Fallida,
 }
@@ -524,7 +524,7 @@ impl App {
             }
             Mensaje::Completa(pedido, r) => {
                 let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
-                if !matches!(m.completa, Completa::Pedida(_, p) if p == pedido) {
+                if !matches!(m.completa, Completa::Pedida(p) if p == pedido) {
                     return;
                 }
                 m.completa = match r {
@@ -636,11 +636,10 @@ impl App {
         }
         self.pedidos += 1;
         let (pedido, buzon) = (self.pedidos, self.buzon.clone());
-        m.completa = Completa::Pedida(Instant::now(), pedido);
+        m.completa = Completa::Pedida(pedido);
         self.cargador.completa(m.ruta.clone(), gpu.max_lado(), move |r| {
             buzon.enviar(Mensaje::Completa(pedido, r))
         });
-        ventana::temporizar(self.hwnd, ventana::T_ESPERA, PACIENCIA);
     }
 
     // --- Acciones ------------------------------------------------------------------------------
@@ -1405,10 +1404,6 @@ impl App {
             let (_, _, w, h) = self.vista.rectangulo();
             a.mirar(w.max(h).min(gpu.max_lado() as f64));
         }
-        let completa = match &self.mostrada {
-            Some(Mostrada { completa: Completa::Pedida(desde, _), .. }) => Some(*desde),
-            _ => None,
-        };
         let vista = self.vista;
         let window = self.tamano;
         let mut foto = None;
@@ -1426,10 +1421,8 @@ impl App {
             None
         };
 
-        let expecting_loading = self
-            .esperando
-            .or(completa)
-            .is_some_and(|t| t.elapsed() >= PACIENCIA);
+        // 加载圆点只提示切图时的首屏等待，缩放触发的原尺寸补载不显示。
+        let expecting_loading = self.esperando.is_some_and(|t| t.elapsed() >= PACIENCIA);
         if expecting_loading {
             self.loading_reveal.show(now, true);
         } else {
