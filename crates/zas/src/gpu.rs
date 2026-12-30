@@ -142,8 +142,8 @@ pub struct Escena<'a> {
     pub mensaje: Option<&'a str>,
     /// 文本和透明度，绘制在底部深色胶囊上。
     pub rotulo: Option<(&'a str, f32)>,
-    /// Segundos que lleva la espera.
-    pub cargando: Option<f64>,
+    /// 进入/退出缩放系数，绘制在底部信息条左侧。
+    pub cargando: Option<f32>,
     /// 1.0 a 96 ppp.
     pub densidad: f32,
     /// 当前透明背景模式，用于决定是否在图片矩形内绘制固定棋盘格。
@@ -456,6 +456,7 @@ impl Gpu {
                 self.draw_ui(ui)?;
             }
             let mut base = alto - 28.0 * k;
+            let mut rotulo_caja = None;
             if let Some((texto, opacidad)) = e.rotulo {
                 let opacidad = opacidad.clamp(0.0, 1.0);
                 let t = self.componer_texto(texto, 14.0 * k, (ancho - 80.0 * k).max(1.0))?;
@@ -470,17 +471,21 @@ impl Gpu {
                 let punto = Vector2 { x: 40.0 * k, y: caja.top + 7.0 * k };
                 self.contexto.DrawTextLayout(punto, &t, &self.pincel, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 base = caja.top - 16.0 * k;
+                rotulo_caja = Some(caja);
             }
-            if let Some(s) = e.cargando {
-                // El punto de la marca late mientras se espera. El borde lo separa de la foto.
-                let latido = 0.5 + 0.5 * (s * std::f64::consts::TAU * 1.4).sin() as f32;
-                let centro = Vector2 { x: ancho / 2.0, y: base - 10.0 * k };
-                let r = (5.0 + 3.0 * latido) * k;
-                for (radio, tinte) in [(r + 2.5 * k, color(TINTA, 0.8)), (r, color(CHISPA, 1.0))] {
-                    self.pincel.SetColor(&tinte);
-                    let circulo = D2D1_ELLIPSE { point: centro, radiusX: radio, radiusY: radio };
-                    self.contexto.FillEllipse(&circulo, &self.pincel);
-                }
+            if let Some(escala) = e.cargando {
+                // 固定 4px 小圆点，位于信息条左侧并垂直居中；没有信息条时回退到底部中央。
+                let centro = match rotulo_caja {
+                    Some(caja) => Vector2 {
+                        x: caja.left - 15.0 * k,
+                        y: (caja.top + caja.bottom) / 2.0,
+                    },
+                    None => Vector2 { x: ancho / 2.0, y: base - 10.0 * k },
+                };
+                let r = 4.0 * k * escala.clamp(0.0, 1.0);
+                self.pincel.SetColor(&color(CHISPA, 1.0));
+                let circulo = D2D1_ELLIPSE { point: centro, radiusX: r, radiusY: r };
+                self.contexto.FillEllipse(&circulo, &self.pincel);
             }
         }
         Ok(())

@@ -167,6 +167,8 @@ pub struct App {
     rotulo: Option<(String, Instant)>,
     /// 底部提示条的淡入淡出。
     rotulo_reveal: Reveal,
+    /// 加载圆点的进入/退出缩放过渡。
+    loading_reveal: Reveal,
     /// 顶部居中 Toast 组件。
     toast: UiToast,
     bienvenida: Option<Instant>,
@@ -220,6 +222,7 @@ impl App {
             preparado: false,
             rotulo: None,
             rotulo_reveal: Reveal::new(UiPoint::ZERO),
+            loading_reveal: Reveal::new(UiPoint::ZERO),
             toast: UiToast::new(ToastTransition {
                 show_duration: Duration::from_millis(180),
                 hide_duration: Duration::from_millis(140),
@@ -1383,12 +1386,17 @@ impl App {
             };
         }
 
-        let cargando = self
+        let expecting_loading = self
             .esperando
             .or(completa)
-            .map(|t| t.elapsed())
-            .filter(|t| *t >= PACIENCIA)
-            .map(|t| t.as_secs_f64());
+            .is_some_and(|t| t.elapsed() >= PACIENCIA);
+        if expecting_loading {
+            self.loading_reveal.show(now, true);
+        } else {
+            self.loading_reveal.hide(now, true);
+        }
+        let loading_running = self.loading_reveal.is_animating(now);
+        let cargando = self.loading_reveal.value(now).map(|(scale, _)| scale);
 
         let en_bienvenida = self.galeria.is_none();
         if !self.rotulo_reveal.is_visible() && !self.rotulo_reveal.is_animating(now) {
@@ -1423,6 +1431,7 @@ impl App {
             ui: Some(UiFrame::new(&ui_commands)),
         };
         let sigue = cargando.is_some()
+            || loading_running
             || animada.is_some()
             || zoom_running
             || buttons_running
