@@ -1,4 +1,4 @@
-; Instalador de Zas. Se instala por usuario, sin permisos de administrador.
+﻿; Instalador de Zas. Se instala por usuario, sin permisos de administrador.
 ; Se compila en el flujo de GitHub (.github/workflows/windows.yml): makensis -DVERSION=x.y.z instalador/zas.nsi
 ;
 ; Silencioso: Instalar-Zas-Plus.exe /S [/EFECTO=1]
@@ -9,6 +9,10 @@ Unicode true
 !include "FileFunc.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
+
+!define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
+!define MUI_LANGDLL_REGISTRY_KEY "Software\Zas"
+!define MUI_LANGDLL_REGISTRY_VALUENAME "InstallerLanguage"
 
 Name "Zas"
 OutFile "..\dist\Instalar-Zas-Plus-${VERSION}.exe"
@@ -52,8 +56,21 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 
+!insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 !insertmacro MUI_LANGUAGE "Spanish"
+
+LangString T_LISTO ${LANG_SIMPCHINESE} "Zas 已准备就绪"
+LangString T_PREDETERMINADO ${LANG_SIMPCHINESE} "Windows 需要你自行选择默认图片查看器。$\r$\n$\r$\n在接下来打开的设置页面中，为需要的格式选择 Zas：JPG、PNG、WebP、GIF、BMP、HEIC、AVIF 和 SVG。"
+LangString T_ABRIR_CONFIGURACION ${LANG_SIMPCHINESE} "将 Zas 设为默认图片查看器"
+LangString T_EFECTO ${LANG_SIMPCHINESE} "开屏动画"
+LangString T_QUE_ES_ZAS ${LANG_SIMPCHINESE} "简洁、极速的图片查看器。"
+LangString T_QUE_ES_EFECTO ${LANG_SIMPCHINESE} "图片从双击的位置展开；之后随时可按 E 切换开屏效果。"
+LangString T_DESCRIPCION ${LANG_SIMPCHINESE} "简洁、极速的图片查看器。"
+LangString T_IMAGEN ${LANG_SIMPCHINESE} "图片"
+LangString T_SISTEMA ${LANG_SIMPCHINESE} "Zas 需要 64 位 Windows 10 或更高版本。"
+LangString T_CERRAR ${LANG_SIMPCHINESE} "Zas 正在运行，安装将先关闭它。"
+LangString T_NO_CIERRA ${LANG_SIMPCHINESE} "Zas 仍在运行，请先关闭后重试。"
 
 LangString T_LISTO ${LANG_SPANISH} "Zas está listo"
 LangString T_LISTO ${LANG_ENGLISH} "Zas is ready"
@@ -193,6 +210,7 @@ SectionEnd
 !insertmacro MUI_FUNCTION_DESCRIPTION_END
 
 Function .onInit
+  !insertmacro MUI_LANGDLL_DISPLAY
   ${IfNot} ${RunningX64}
   ${OrIfNot} ${AtLeastWin10}
     MessageBox MB_OK|MB_ICONSTOP "$(T_SISTEMA)" /SD IDOK
@@ -222,6 +240,10 @@ Function ElegirPredeterminado
 FunctionEnd
 
 ; --- Desinstalar ---------------------------------------------------------------------------------
+
+Function un.onInit
+  !insertmacro MUI_UNGETLANGUAGE
+FunctionEnd
 
 Section "Uninstall"
   !insertmacro CERRAR_ZAS

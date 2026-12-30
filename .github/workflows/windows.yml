@@ -84,6 +84,31 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Extract release notes
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          changelog="docs/CHANGELOG.md"
+          if [ ! -f "$changelog" ]; then
+            echo "::error::Missing $changelog"
+            exit 1
+          fi
+          awk -v heading="## ${TAG}" '
+            { sub(/\r$/, "") }
+            $0 == heading { found = 1; next }
+            found && /^## / { exit }
+            found { print }
+          ' "$changelog" > release_notes.md
+          if ! grep -q '[^[:space:]]' release_notes.md; then
+            echo "::error::No changelog section for ${TAG} in ${changelog}"
+            exit 1
+          fi
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: zas-windows-x64
@@ -101,6 +126,7 @@ jobs:
           portable="dist/Zas-Plus-portable-${version}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$installer" "$portable" --clobber
+            gh release edit "$TAG" --notes-file release_notes.md
           else
-            gh release create "$TAG" "$installer" "$portable" --title "Zas Plus $TAG" --generate-notes
+            gh release create "$TAG" "$installer" "$portable" --title "Zas Plus $TAG" --notes-file release_notes.md
           fi
