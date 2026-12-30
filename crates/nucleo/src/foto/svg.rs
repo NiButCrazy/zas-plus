@@ -294,7 +294,8 @@ fn pintar_zona(
     if ancho * alto == 0 {
         return Ok((None, original)); // 变化发生在外接区域之外
     }
-    let filas = if medir.entero { alto } else { (alto / (hilos * 4).max(1)).clamp(64, 512) };
+    // 分块高度只由画面高度决定，避免线程数变化导致抗锯齿像素不一致。
+    let filas = if medir.entero { alto } else { (alto / 8).clamp(64, 512) };
     let hilos = if medir.entero {
         1
     } else {

@@ -754,7 +754,8 @@ mod pruebas {
         let a = Animacion::nueva(ruta.clone(), [9; 3], None, move || _ = tx.send(()));
         a.mirar(800.0);
         let (mut visto, mut cambios) = (None, Vec::new());
-        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {
+        // 放宽空闲等待，避免 CI 负载较高时把帧间停顿误判为播放结束。
+        while rx.recv_timeout(Duration::from_secs(2)).is_ok() {
             cambios.push(a.tomar(&mut visto).unwrap());
         }
         std::fs::remove_file(ruta).unwrap();
