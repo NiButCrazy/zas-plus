@@ -82,6 +82,8 @@ struct Mostrada {
     giro: u8,
     foto: Arc<Foto>,
     textura: Option<Textura>,
+    /// 自动缩放适应状态下按最近邻放大的缓存纹理及目标尺寸。
+    auto_textura: Option<((usize, usize), Textura)>,
     completa: Completa,
 }
 
@@ -376,8 +378,14 @@ impl App {
                     Some(m) if misma => m.completa,
                     _ => Completa::No,
                 };
-                self.mostrada =
-                    Some(Mostrada { ruta, giro: self.giro, foto, textura: None, completa });
+                self.mostrada = Some(Mostrada {
+                    ruta,
+                    giro: self.giro,
+                    foto,
+                    textura: None,
+                    auto_textura: None,
+                    completa,
+                });
                 self.error = None;
                 if misma {
                     // Si se reabrió ampliada, conservar el encuadre y renovar la escala real.
@@ -508,6 +516,7 @@ impl App {
                 m.completa =
                     subir_girado(gpu, cuadro, m.giro).map_or(Completa::No, Completa::Lista);
             }
+            m.auto_textura = None;
             self.pintar();
         }
     }
@@ -608,6 +617,7 @@ impl App {
             });
             m.giro = self.giro;
             m.textura = None;
+            m.auto_textura = None;
             let cuadro = self.cuadro.as_ref().filter(|_| m.foto.animada).zip(self.gpu.as_ref());
             m.completa = cuadro
                 .and_then(|(c, gpu)| subir_girado(gpu, c, m.giro))
@@ -1108,12 +1118,7 @@ impl App {
                 // Tras achicar la ventana, el mapa viejo no entra: espera al nuevo.
                 .filter(|m| m.ancho <= self.tamano.0 && m.alto <= self.tamano.1);
             let escalado = base.and_then(|m| {
-                if self.vista.escala() <= 1.0 {
-                    return None;
-                }
-                let (_, _, width, height) = self.vista.rectangulo();
-                let target_w = width.round().max(1.0) as usize;
-                let target_h = height.round().max(1.0) as usize;
+                let (target_w, target_h) = scaled_target_size(&self.vista)?;
                 if (target_w, target_h) == (m.ancho, m.alto)
                     || target_w > self.tamano.0
                     || target_h > self.tamano.1
@@ -1156,6 +1161,32 @@ impl App {
                     _ => m.textura.as_ref(),
                 };
                 textura.map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
+            } else if self.vista.esta_ajustada()
+                && self.vista.escala() > 1.0
+                && !m.foto.animada
+                && let Some((target_w, target_h)) = scaled_target_size(&self.vista)
+                && target_w <= self.tamano.0
+                && target_h <= self.tamano.1
+            {
+                // 与 GDI 首帧保持相同的整数尺寸、位置和最近邻像素效果。
+                let key = (target_w, target_h);
+                if key == (w, h) {
+                    let x = (self.tamano.0 - w) / 2;
+                    let y = (self.tamano.1 - h) / 2;
+                    m.textura
+                        .as_ref()
+                        .map(|t| (t, (x as f64, y as f64, w as f64, h as f64)))
+                } else {
+                    if m.auto_textura.as_ref().map(|(k, _)| *k) != Some(key) {
+                        let escalado = gdi::scale_nearest(mapa, target_w, target_h);
+                        m.auto_textura = gpu.subir(&escalado).ok().map(|t| (key, t));
+                    }
+                    let x = (self.tamano.0 - target_w) / 2;
+                    let y = (self.tamano.1 - target_h) / 2;
+                    m.auto_textura.as_ref().map(|(_, t)| {
+                        (t, (x as f64, y as f64, target_w as f64, target_h as f64))
+                    })
+                }
             } else {
                 let textura = match &m.completa {
                     Completa::Lista(t) => Some(t),
@@ -1235,6 +1266,7 @@ impl App {
     fn soltar_texturas(&mut self) {
         if let Some(m) = &mut self.mostrada {
             m.textura = None;
+            m.auto_textura = None;
             m.completa = Completa::No;
         }
     }
@@ -1249,4 +1281,13 @@ fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
 
 fn nombre(ruta: &Path) -> String {
     ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
+}
+
+/// 放大显示时的整数目标尺寸；GDI 和 GPU 首帧共用，避免切换时跳动。
+fn scaled_target_size(vista: &Vista) -> Option<(usize, usize)> {
+    if vista.escala() <= 1.0 {
+        return None;
+    }
+    let (_, _, width, height) = vista.rectangulo();
+    Some((width.round().max(1.0) as usize, height.round().max(1.0) as usize))
 }
