@@ -86,18 +86,21 @@ impl Galeria {
     /// 按指定排序条件读取文件夹，并保持当前打开的图片为选中项。
     pub fn from_folder_with_sort(ruta: &Path, sort_spec: &SortSpec) -> Self {
         let load_metadata = needs_metadata(sort_spec);
-        let mut entries: Vec<Entry> = ruta
-            .parent()
-            .and_then(|c| std::fs::read_dir(c).ok())
-            .into_iter()
-            .flatten()
-            .filter_map(|e| Some(e.ok()?.path()))
-            .filter(|p| es_imagen(p))
-            .map(|path| Entry::new(path, load_metadata))
-            .collect();
+        let mut entries: Vec<Entry> = Vec::new();
+        if let Some(read_dir) = ruta.parent().and_then(|c| std::fs::read_dir(c).ok()) {
+            for dir_entry in read_dir.flatten() {
+                let path = dir_entry.path();
+                if !es_imagen(&path) {
+                    continue;
+                }
+                // Windows 下 DirEntry::metadata 直接复用 FindNextFileW 返回的 WIN32_FIND_DATAW，
+                // 不会再次打开文件，省掉每张图一次 CreateFileW / GetFileInformationByHandle。
+                entries.push(Entry::from_dir_entry(&dir_entry, path, load_metadata));
+            }
+        }
         // El archivo abierto entra siempre, aunque tenga una extensión rara.
         if !entries.iter().any(|e| e.path == ruta) {
-            entries.push(Entry::new(ruta.to_path_buf(), load_metadata));
+            entries.push(Entry::from_path(ruta.to_path_buf(), load_metadata));
         }
         sort_entries(&mut entries, sort_spec);
         let rutas: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
@@ -111,7 +114,7 @@ impl Galeria {
         let actual_path = self.actual().to_path_buf();
         let rutas = std::mem::take(&mut self.rutas);
         let mut entries: Vec<Entry> =
-            rutas.into_iter().map(|path| Entry::new(path, load_metadata)).collect();
+            rutas.into_iter().map(|path| Entry::from_path(path, load_metadata)).collect();
         sort_entries(&mut entries, sort_spec);
         self.rutas = entries.into_iter().map(|e| e.path).collect();
         self.actual = self.rutas.iter().position(|p| p == &actual_path).unwrap_or(0);
@@ -201,20 +204,32 @@ struct Entry {
 }
 
 impl Entry {
-    fn new(path: PathBuf, load_metadata: bool) -> Self {
-        let name = path
-            .file_name()
-            .unwrap_or_default()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
+    fn from_dir_entry(dir_entry: &std::fs::DirEntry, path: PathBuf, load_metadata: bool) -> Self {
+        let (size, modified) = if load_metadata {
+            dir_entry.metadata().map_or((0, None), |m| (m.len(), m.modified().ok()))
+        } else {
+            (0, None)
+        };
+        Self { name: wide_file_name(&path), path, size, modified }
+    }
+
+    /// 用于无法从目录枚举中拿到条目的兜底路径（例如扩展名特殊、目录读取失败）。
+    fn from_path(path: PathBuf, load_metadata: bool) -> Self {
         let (size, modified) = if load_metadata {
             std::fs::metadata(&path).map_or((0, None), |m| (m.len(), m.modified().ok()))
         } else {
             (0, None)
         };
-        Self { path, name, size, modified }
+        Self { name: wide_file_name(&path), path, size, modified }
     }
+}
+
+fn wide_file_name(path: &Path) -> Vec<u16> {
+    path.file_name()
+        .unwrap_or_default()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 /// 只有按大小或修改时间排序时才需要逐个读取文件元数据。
