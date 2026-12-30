@@ -58,6 +58,12 @@ pub(crate) fn execute_shortcut(
         KeyAction::Fit => ventana::con_app(App::ajustar),
         KeyAction::ActualSize => ventana::con_app(|a| a.escala_real(None)),
         KeyAction::ToggleScale => ventana::con_app(|a| a.alternar_escala(point)),
+        KeyAction::ToggleInfo => {
+            if repeated {
+                return None;
+            }
+            ventana::con_app(App::toggle_info_panel)
+        }
         KeyAction::Menu => ventana::abrir_menu(hwnd, (-1, -1)),
         KeyAction::OpenWelcome => {
             if ventana::con_app(|a| a.en_bienvenida()) == Some(true) {

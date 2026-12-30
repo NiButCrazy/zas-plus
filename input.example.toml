@@ -28,6 +28,7 @@ END last                         # 最后一张
 = zoom 1                         # 放大
 - zoom -1                        # 缩小
 R rotate                         # 顺时针旋转 90 度
+TAB toggle_info                    # 显示或隐藏图片信息面板
 0 fit                            # 回到自动适应视图
 1 actual_size                    # 100% 原始大小
 ENTER open_welcome               # 欢迎页按 Enter 打开文件

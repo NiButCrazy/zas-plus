@@ -876,13 +876,15 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
         return None; // la barra de título tiene su propio menú
     }
-    let (aspecto, hay_foto, alpha_mode, repite, loop_gallery) =
-        con_app(|a| (a.aspecto(), !a.en_bienvenida(), a.alpha_mode(), a.repite(), a.loop_gallery()))?;
+    let (aspecto, hay_foto, alpha_mode, repite, loop_gallery, info_panel) = con_app(|a| {
+        (a.aspecto(), !a.en_bienvenida(), a.alpha_mode(), a.repite(), a.loop_gallery(), a.info_visible())
+    })?;
     let estado = menu::Estado {
         hay_foto,
         completa: a_pantalla_completa(hwnd),
         repite,
         loop_gallery,
+        info_panel,
         aspecto,
         alpha_mode,
         idioma: idioma::elegida(),
@@ -894,6 +896,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
         Some(Accion::LoopGallery) => _ = con_app(App::toggle_gallery_loop),
+        Some(Accion::InfoPanel) => _ = con_app(App::toggle_info_panel),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
         }

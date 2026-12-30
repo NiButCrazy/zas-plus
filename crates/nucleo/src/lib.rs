@@ -4,6 +4,7 @@ mod animacion;
 mod cargador;
 mod color;
 mod escalar;
+pub mod exif;
 mod foto;
 #[cfg(fuzzing)]
 pub mod fuzz;

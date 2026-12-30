@@ -1,5 +1,6 @@
 //! Estado del visor: qué foto se ve, cómo, y qué falta cargar.
 
+use crate::exif_panel::{self, ExifPanel};
 use crate::gpu::{Dispositivos, Escena, Gpu, Textura};
 use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::image_transition::{self, ImageTransition};
@@ -118,6 +119,8 @@ pub struct App {
     loop_gallery: bool,
     /// 视口按钮与 Toast 叠加层。
     overlay: ViewportOverlay,
+    /// 左上角可切换的图片信息面板。
+    info_panel: ExifPanel,
     cargador: Cargador,
     galeria: Option<Galeria>,
     /// Movimiento pedido antes de terminar de leer la carpeta.
@@ -187,6 +190,7 @@ impl App {
             alpha_mode: AlphaMode::Checkerboard,
             loop_gallery: preferencias::loop_gallery(),
             overlay: ViewportOverlay::new(),
+            info_panel: ExifPanel::new(),
             cargador,
             galeria: None,
             movimiento_pendiente: 0,
@@ -357,6 +361,7 @@ impl App {
         self.encargar();
         self.esperando = Some(Instant::now());
         self.error = None;
+        self.refresh_info_panel();
         self.revisar();
         if self.esperando.is_some() {
             let con_efecto = !self.visible && self.opciones.efecto.is_some();
@@ -449,6 +454,7 @@ impl App {
                     previous.map(|previous| ImageTransition::start(previous, recycled))
                 };
                 self.error = None;
+                self.refresh_info_panel();
                 if misma {
                     // Si se reabrió ampliada, conservar el encuadre y renovar la escala real.
                     self.completar();
@@ -460,6 +466,7 @@ impl App {
                 self.zoom_animation = None;
                 self.image_transition = None;
                 ventana::titular(self.hwnd, ruta);
+                self.refresh_info_panel();
             }
         }
         self.esperando = None;
@@ -673,6 +680,42 @@ impl App {
         self.update_buttons(now);
         self.schedule_texture_preload();
         self.pintar();
+    }
+
+    /// 信息面板是否处于显示状态（含正在退出淡出的瞬间由 `is_visible` 区分）。
+    pub fn info_visible(&self) -> bool {
+        self.info_panel.is_visible()
+    }
+
+    /// 快捷键或右键菜单切换左上角图片信息面板。
+    pub fn toggle_info_panel(&mut self) {
+        if self.en_bienvenida() {
+            return;
+        }
+        let now = Instant::now();
+        if self.info_panel.is_visible() {
+            self.info_panel.hide(now, true);
+        } else {
+            self.info_panel.show(now);
+            self.refresh_info_panel();
+        }
+        self.pintar();
+    }
+
+    /// 按当前图片和语言重新生成面板内容；面板未显示时跳过文件读取与 EXIF 解析。
+    fn refresh_info_panel(&mut self) {
+        if !self.info_panel.is_visible() {
+            return;
+        }
+        let Some(ruta) = self.galeria.as_ref().map(|g| g.actual().to_path_buf()) else {
+            return;
+        };
+        let (dimensiones, mapa) = match self.mostrada.as_ref().filter(|m| m.ruta == ruta) {
+            Some(m) => (Some(m.foto.original), Some(&m.foto.mapa)),
+            None => (None, None),
+        };
+        let content = exif_panel::load_content(&ruta, dimensiones, mapa);
+        self.info_panel.set_content(content);
     }
 
     /// 更新鼠标在客户区的位置，并驱动按钮显隐动画。
@@ -1246,6 +1289,7 @@ impl App {
         }
         self.rotulo = None;
         self.rotulo_reveal.hide(Instant::now(), false);
+        self.refresh_info_panel();
         self.pintar();
     }
 
@@ -1344,9 +1388,17 @@ impl App {
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
         let density = ventana::densidad(self.hwnd);
+        let info_snapshot = if self.gpu.is_some() && !self.en_bienvenida() {
+            self.info_panel.snapshot(now, self.tamano, density, textos().info_title)
+        } else {
+            None
+        };
         let toast_snapshot = self.overlay.toast_snapshot(now);
         let mut ui_commands = Vec::new();
         if self.gpu.is_some() {
+            if let Some(snapshot) = info_snapshot.as_ref() {
+                snapshot.commands(&mut ui_commands);
+            }
             if !self.en_bienvenida() {
                 self.overlay.draw_buttons(&mut ui_commands, now, density);
             }
@@ -1356,6 +1408,7 @@ impl App {
             }
         }
         let overlay_running = self.gpu.is_some() && self.overlay.is_animating(now);
+        let info_running = self.gpu.is_some() && self.info_panel.is_animating(now);
         let Some(gpu) = &mut self.gpu else {
             let base = self
                 .mostrada
@@ -1456,6 +1509,7 @@ impl App {
             || animada.is_some()
             || zoom_running
             || overlay_running
+            || info_running
             || rotulo_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,

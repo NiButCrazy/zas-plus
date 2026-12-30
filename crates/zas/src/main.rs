@@ -1,7 +1,17 @@
-//! Zas: visor de imágenes nativo para Windows.
+#![windows_subsystem = "windows"]
+//! Zas: abre una foto lo antes posible y deja recorrer su carpeta.
 //!
-//! Un solo proceso, sin instalador obligatorio. Se abre con una foto o con una carpeta.
-//! Los atajos y ajustes se leen de archivos de texto junto a la configuración.
+//! `zas [foto] [--reset] [--config archivo.toml] [--no-config] [--efecto ms] [--pintor gdi|traslucido|efecto] [--tiempos archivo.txt]`
+//!
+//! La configuración del usuario se lee de `%APPDATA%\Zas\config.toml`; `--config` usa otro
+//! archivo y `--no-config` arranca con los valores de fábrica. `--reset` restaura la
+//! configuración de fábrica, borra el estado guardado en el registro y termina.
+//!
+//! El primer cuadro se pinta con GDI, que no espera a la tarjeta gráfica. La GPU se prepara
+//! después y toma el control para el zoom. El efecto y el fondo traslúcido necesitan al compositor:
+//! empiezan con una gráfica provisional, por procesador. `--pintor` ignora las preferencias, para medir.
+//! `--efecto` fija la duración del efecto de apertura, o lo apaga con 0, sin mirar la preferencia.
+//! `--demora-gpu ms` simula una tarjeta gráfica lenta para arrancar; es para las pruebas.
 
 mod actions;
 mod adelanto;
@@ -10,6 +20,7 @@ mod app;
 mod clipboard;
 mod compositor;
 mod dinamico;
+mod exif_panel;
 mod gdi;
 mod gpu;
 mod idioma;

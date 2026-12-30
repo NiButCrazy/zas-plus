@@ -39,7 +39,7 @@
 - 在未打开图片的欢迎页中，**Z、a、s 字母图形与下方提示语一起淡入**，时长为 **0.4 秒**，使用 ease-out 曲线。
 - 通过 Direct2D 图层（`PushLayer` / `PopLayer`）统一控制整体透明度，避免字母 **a** 因圆环与竖线两笔重叠、在半透明阶段出现颜色叠加、比其他字母更实的问题。
 - 仅在欢迎页且系统开启动画时生效；打开照片后的路径不创建图层，动画结束后回到原有绘制路径。
-- 仅修改 Windows 实现，macOS 未改动。
+- 仅修改 Windows 实现。
 
 相关文件：`crates/nucleo/src/marca.rs`、`crates/zas/src/app.rs`、`crates/zas/src/gpu.rs`。
 
@@ -84,9 +84,9 @@
 - 默认路径：`%APPDATA%\Zas\input.toml`（与 `config.toml` 同目录）；文件不存在时首次启动会自动创建默认模板。
 - 采用类似 mpv `input.conf` 的逐行格式（虽然扩展名是 `.toml`，但内容不是 TOML 表结构）：每行 `快捷键 函数 [参数]`，支持 `#` 注释；同一快捷键后出现的绑定覆盖前面的；文件中没有出现的快捷键不再绑定。
 - 示例配置见仓库根目录的 `input.example.toml`，默认模板与原有硬编码快捷键行为一致。
-- 命令：`quit`、`open`、`fullscreen`、`toggle_titleless`、`move <整数>`、`first`、`last`、`zoom <数值>`、`rotate`、`fit`、`actual_size`、`toggle_scale`、`menu`、`open_welcome`、`copy_file`、`copy_path`、`copy_name`、`show_in_folder`、`open_with <应用路径>`。
+- 命令：`quit`、`open`、`fullscreen`、`toggle_titleless`、`move <整数>`、`first`、`last`、`zoom <数值>`、`rotate`、`fit`、`actual_size`、`toggle_scale`、`toggle_info`、`menu`、`open_welcome`、`copy_file`、`copy_path`、`copy_name`、`show_in_folder`、`open_with <应用路径>`。
 - 文件操作命令：`copy_file` 把当前图片文件本身复制到剪贴板（可在资源管理器中粘贴）；`copy_path` 复制完整路径；`copy_name` 复制包含扩展名的文件名；`show_in_folder` 在资源管理器中打开目录并选中文件；`open_with` 使用指定应用打开当前图片。
-- 默认模板中只有 `Ctrl+C` 绑定 `copy_file`；其余文件操作命令默认未绑定，可按需自行加入 `input.toml`。
+- 默认模板中 `Tab` 绑定 `toggle_info` 用于显示或隐藏图片信息面板；`Ctrl+C` 绑定 `copy_file`，其余文件操作命令默认未绑定，可按需自行加入 `input.toml`。
 - `open_with` 的应用路径支持双引号包裹含空格的路径，例如 `Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"`；`#` 只有不在引号内时才表示注释。
 - 按键支持字母、数字、方向键、`ESC`、`ENTER`、`SPACE`、`HOME`、`END`、`PAGEUP`、`PAGEDOWN`、`BACKSPACE`、`F1`~`F24`、`+`/`-`、鼠标侧键 `MOUSE_BACK`/`MOUSE_FORWARD`、鼠标双击 `MOUSE_DOUBLE`、鼠标右键 `MOUSE_RIGHT`、滚轮 `WHEEL_UP`/`WHEEL_DOWN`，以及 `Ctrl+`、`Alt+`、`Shift+` 修饰键。
 - 写错的快捷键或函数行会被忽略，并在启动时提示配置无效；其余有效行仍会生效。

@@ -16,6 +16,7 @@ pub enum Accion {
     Girar,
     Repetir,
     LoopGallery,
+    InfoPanel,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
@@ -34,6 +35,8 @@ pub struct Estado {
     pub repite: Option<bool>,
     /// 当前会话是否循环查看图片列表。
     pub loop_gallery: bool,
+    /// 图片信息面板是否显示。
+    pub info_panel: bool,
     pub aspecto: Aspecto,
     pub alpha_mode: AlphaMode,
     pub idioma: Idioma,
@@ -91,6 +94,7 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     if e.hay_foto {
         renglon(menu, t.loop_gallery, e.loop_gallery, Accion::LoopGallery)?;
+        renglon(menu, t.info_panel, e.info_panel, Accion::InfoPanel)?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;

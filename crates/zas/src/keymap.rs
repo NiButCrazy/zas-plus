@@ -23,6 +23,7 @@ pub enum Action {
     Fit,
     ActualSize,
     ToggleScale,
+    ToggleInfo,
     Menu,
     OpenWelcome,
     CopyFile,
@@ -434,6 +435,7 @@ fn parse_action(name: &str, arg: Option<&str>) -> Result<Action, String> {
         "fit" => no_arg(Action::Fit),
         "actual_size" => no_arg(Action::ActualSize),
         "toggle_scale" => no_arg(Action::ToggleScale),
+        "toggle_info" => no_arg(Action::ToggleInfo),
         "menu" => no_arg(Action::Menu),
         "open_welcome" => no_arg(Action::OpenWelcome),
         "copy_file" => no_arg(Action::CopyFile),
@@ -511,6 +513,7 @@ mod pruebas {
         assert_eq!(parsed.keymap.find(&key("WHEEL_UP")), Some(Action::Zoom(1.0)));
         assert_eq!(parsed.keymap.find(&key("WHEEL_DOWN")), Some(Action::Zoom(-1.0)));
         assert_eq!(parsed.keymap.find(&key("ENTER")), Some(Action::OpenWelcome));
+        assert_eq!(parsed.keymap.find(&key("TAB")), Some(Action::ToggleInfo));
     }
 
     #[test]
