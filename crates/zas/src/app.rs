@@ -7,6 +7,7 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::image_transition;
 use crate::overlay::{self, DoubleClick, Press, ViewportOverlay};
 use crate::preferencias::{self, Aspecto};
+use crate::explorer_sort;
 use crate::preload;
 use crate::tiempos::{anotar, marcar};
 use crate::ui::{Point as UiPoint, Reveal, UiFrame};
@@ -20,7 +21,7 @@ use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
 use zas_nucleo::{
     AlphaBackground, AlphaMode, Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion,
-    Rectangulo, Vista, compose_checkerboard, encajar, nucleos,
+    Rectangulo, SortMode, Vista, compose_checkerboard, encajar, nucleos,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -75,7 +76,7 @@ pub fn encargar_gpu(buzon: &Buzon, provisional: bool, demora: Duration) {
 /// Lo que los otros hilos le cuentan a la ventana.
 pub enum Mensaje {
     FotoLista,
-    Carpeta(Galeria),
+    Carpeta(Galeria, SortMode, bool),
     Gpu(windows::core::Result<Dispositivos>),
     /// El número es el del pedido.
     Completa(u64, Result<Foto, zas_nucleo::Error>),
@@ -111,6 +112,10 @@ pub struct App {
     alpha_mode: AlphaMode,
     /// 当前会话是否循环查看图片列表（右键菜单临时开关）。
     loop_gallery: bool,
+    /// 当前会话使用的图片排序方式（右键菜单临时切换，启动时来自配置）。
+    sort_mode: SortMode,
+    /// 当前会话是否倒序显示图片列表（右键菜单临时切换，启动时来自配置）。
+    sort_reverse: bool,
     /// 视口按钮与 Toast 叠加层。
     overlay: ViewportOverlay,
     /// 左上角可切换的图片信息面板。
@@ -185,6 +190,8 @@ impl App {
             opciones,
             alpha_mode: AlphaMode::Checkerboard,
             loop_gallery: preferencias::loop_gallery(),
+            sort_mode: preferencias::sort_mode(),
+            sort_reverse: preferencias::sort_reverse(),
             overlay: ViewportOverlay::new(),
             info_panel: ExifPanel::new(),
             config_errors_panel: ConfigErrorPanel::new(config_errors),
@@ -475,9 +482,24 @@ impl App {
     pub fn recibir(&mut self, m: Mensaje) {
         match m {
             Mensaje::FotoLista => self.revisar(),
-            Mensaje::Carpeta(g) => {
+            Mensaje::Carpeta(mut g, sort_mode, sort_reverse) => {
                 // Pudo abrirse otra foto mientras se leía la carpeta.
                 if self.galeria.as_ref().is_some_and(|a| a.actual() == g.actual()) {
+                    // 读取期间用户可能已在右键菜单切换过排序，按当前选择重排。
+                    let reordered = sort_mode != self.sort_mode || sort_reverse != self.sort_reverse;
+                    if reordered {
+                        let folder = g
+                            .actual()
+                            .parent()
+                            .map(Path::to_path_buf)
+                            .unwrap_or_default();
+                        let sort_spec = explorer_sort::build_sort_spec(
+                            &folder,
+                            self.sort_mode,
+                            self.sort_reverse,
+                        );
+                        g.reorder(&sort_spec);
+                    }
                     self.galeria = Some(g);
                     self.carpeta_leida = true;
                     let pasos = std::mem::take(&mut self.movimiento_pendiente);
@@ -485,6 +507,9 @@ impl App {
                         self.mover(pasos, false);
                     } else {
                         self.encargar();
+                        if reordered {
+                            self.tras_mover(false);
+                        }
                     }
                     self.update_buttons(Instant::now());
                     self.schedule_texture_preload();
@@ -622,7 +647,16 @@ impl App {
     fn leer_carpeta(&self) {
         let Some(g) = &self.galeria else { return };
         let (ruta, buzon) = (g.actual().to_path_buf(), self.buzon.clone());
-        std::thread::spawn(move || buzon.enviar(Mensaje::Carpeta(Galeria::de_carpeta(&ruta))));
+        let (sort_mode, sort_reverse) = (self.sort_mode, self.sort_reverse);
+        std::thread::spawn(move || {
+            let folder = ruta.parent().map(Path::to_path_buf).unwrap_or_default();
+            let sort_spec = explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse);
+            buzon.enviar(Mensaje::Carpeta(
+                Galeria::from_folder_with_sort(&ruta, &sort_spec),
+                sort_mode,
+                sort_reverse,
+            ));
+        });
     }
 
     /// Pide la versión a escala real, si se está mirando ampliada y todavía falta.
@@ -675,6 +709,45 @@ impl App {
         self.update_buttons(now);
         self.schedule_texture_preload();
         self.pintar();
+    }
+
+    pub fn sort_mode(&self) -> SortMode {
+        self.sort_mode
+    }
+
+    pub fn sort_reverse(&self) -> bool {
+        self.sort_reverse
+    }
+
+    /// 右键菜单临时切换当前会话的排序方式，并立即重排当前图库。
+    pub fn set_sort_mode(&mut self, mode: SortMode) {
+        if self.sort_mode == mode {
+            return;
+        }
+        self.sort_mode = mode;
+        self.reapply_sort();
+    }
+
+    /// 右键菜单临时切换当前会话的倒序开关，并立即重排当前图库。
+    pub fn toggle_sort_reverse(&mut self) {
+        self.sort_reverse = !self.sort_reverse;
+        self.reapply_sort();
+    }
+
+    fn reapply_sort(&mut self) {
+        let Some(folder) = self
+            .galeria
+            .as_ref()
+            .and_then(|g| g.actual().parent().map(Path::to_path_buf))
+        else {
+            return;
+        };
+        let sort_spec =
+            explorer_sort::build_sort_spec(&folder, self.sort_mode, self.sort_reverse);
+        let Some(g) = self.galeria.as_mut() else { return };
+        g.reorder(&sort_spec);
+        self.tras_mover(false);
+        self.schedule_texture_preload();
     }
 
     /// 信息面板是否处于显示状态（含正在退出淡出的瞬间由 `is_visible` 区分）。

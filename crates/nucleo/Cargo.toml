@@ -17,6 +17,8 @@ resvg = { version = "0.51", default-features = false, features = ["memmap-fonts"
 # 与 resvg 共用，用于解析 SVG 内嵌的 CSS 与数值动画。
 simplecss = "0.2"
 svgtypes = "0.16"
+# 图片排序使用 Shell 的 StrCmpLogicalW，与 Windows 资源管理器的自然名称排序保持一致。
+windows = { version = "0.101", features = ["Win32_UI_Shell"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fuzzing)'] }

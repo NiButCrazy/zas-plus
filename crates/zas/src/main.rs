@@ -30,6 +30,7 @@ mod keymap;
 mod menu;
 mod menu_theme;
 mod overlay;
+mod explorer_sort;
 mod preferencias;
 mod preload;
 mod sistema;

@@ -26,7 +26,7 @@ pub use foto::{
     AlphaBackground, AlphaMode, DelSistema, Error, Etapas, Formato, Foto, abrir,
     compose_checkerboard, nucleos, usar_sistema,
 };
-pub use galeria::{EXTENSIONES, Galeria};
+pub use galeria::{EXTENSIONES, Galeria, SortColumn, SortCriterion, SortMode, SortSpec};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;
 pub use permiso::{Parte, Paso, Permiso, reservar, validar_dimensiones};

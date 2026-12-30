@@ -6,8 +6,8 @@ use crate::preferencias::Aspecto;
 use windows::Win32::Foundation::{HWND, POINT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Result, w};
-use zas_nucleo::AlphaMode;
 use zas_nucleo::marca::TINTA;
+use zas_nucleo::{AlphaMode, SortMode};
 
 #[derive(Clone, Copy)]
 pub enum Accion {
@@ -16,6 +16,8 @@ pub enum Accion {
     Girar,
     Repetir,
     LoopGallery,
+    SortMode(SortMode),
+    SortReverse,
     InfoPanel,
     Transparencia(u8),
     Color([u8; 3]),
@@ -36,6 +38,10 @@ pub struct Estado {
     pub repite: Option<bool>,
     /// 当前会话是否循环查看图片列表。
     pub loop_gallery: bool,
+    /// 当前会话使用的图片排序方式。
+    pub sort_mode: SortMode,
+    /// 当前会话是否倒序显示图片列表。
+    pub sort_reverse: bool,
     /// 图片信息面板是否显示。
     pub info_panel: bool,
     /// 是否存在配置或快捷键错误。
@@ -85,7 +91,8 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         let s = CreatePopupMenu()?;
         AppendMenuW(menu, MF_POPUP, s.0 as usize, &HSTRING::from(texto)).map(|()| s)
     };
-    let separar = || unsafe { AppendMenuW(menu, MF_SEPARATOR, 0, w!("")) };
+    let separate_in = |m: HMENU| unsafe { AppendMenuW(m, MF_SEPARATOR, 0, w!("")) };
+    let separar = || separate_in(menu);
 
     let t = textos();
     let modo = if e.completa { t.ver_en_ventana } else { t.ver_completa };
@@ -99,6 +106,17 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     if e.hay_foto {
         renglon(menu, t.loop_gallery, e.loop_gallery, Accion::LoopGallery)?;
+        let s = submenu(t.sort_mode)?;
+        for (label, mode) in [
+            (t.sort_default, SortMode::Default),
+            (t.sort_size, SortMode::Size),
+            (t.sort_modified, SortMode::Modified),
+            (t.sort_explorer, SortMode::Explorer),
+        ] {
+            renglon(s, label, e.sort_mode == mode, Accion::SortMode(mode))?;
+        }
+        separate_in(s)?;
+        renglon(s, t.sort_reverse, e.sort_reverse, Accion::SortReverse)?;
         renglon(menu, t.info_panel, e.info_panel, Accion::InfoPanel)?;
     }
     separar()?;

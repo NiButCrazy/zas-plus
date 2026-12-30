@@ -15,6 +15,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use windows::Win32::Foundation::RECT;
 use windows::core::{PCWSTR, s, w};
+use zas_nucleo::SortMode;
 use zas_nucleo::marca::TINTA;
 
 const CLAVE: PCWSTR = w!("Software\\Zas");
@@ -128,6 +129,10 @@ pub struct Config {
     pub repeat_animation: RepeatAnimation,
     /// 右键菜单主题，默认跟随系统。
     pub menu_theme: MenuTheme,
+    /// 图片列表启动时的排序方式，默认按名称升序。
+    pub sort_mode: SortMode,
+    /// 是否把当前排序结果倒序显示。
+    pub sort_reverse: bool,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
 }
@@ -145,6 +150,8 @@ impl Default for Config {
             loop_gallery: false,
             repeat_animation: RepeatAnimation::Auto,
             menu_theme: MenuTheme::Auto,
+            sort_mode: SortMode::Default,
+            sort_reverse: false,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
         }
@@ -259,7 +266,7 @@ fn parsear(texto: &str) -> Result<Config, String> {
     parsear_detallado(texto).map(|(config, _)| config)
 }
 
-const CLAVES_CONFIG: [&str; 12] = [
+const CLAVES_CONFIG: [&str; 14] = [
     "language",
     "open_mode",
     "opening_effect",
@@ -271,6 +278,8 @@ const CLAVES_CONFIG: [&str; 12] = [
     "loop_gallery",
     "repeat_animation",
     "menu_theme",
+    "sort_mode",
+    "sort_reverse",
     "background",
 ];
 const CLAVES_BACKGROUND: [&str; 2] = ["color", "opacity"];
@@ -353,6 +362,15 @@ fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
             Some(t) => c.menu_theme = t,
             None => errores.push(format!("config.toml：menu_theme 的值无效：“{valor}”")),
         }
+    }
+    if let Some(valor) = leer_cadena(&tabla, "sort_mode", "sort_mode", &mut errores) {
+        match sort_mode_de(valor) {
+            Some(m) => c.sort_mode = m,
+            None => errores.push(format!("config.toml：sort_mode 的值无效：“{valor}”")),
+        }
+    }
+    if let Some(v) = leer_booleano(&tabla, "sort_reverse", "sort_reverse", &mut errores) {
+        c.sort_reverse = v;
     }
     if let Some(valor) = tabla.get("background") {
         match valor.as_table() {
@@ -484,6 +502,16 @@ fn menu_theme_de(texto: &str) -> Option<MenuTheme> {
     }
 }
 
+fn sort_mode_de(texto: &str) -> Option<SortMode> {
+    match texto.trim().to_ascii_lowercase().as_str() {
+        "default" | "name" => Some(SortMode::Default),
+        "size" => Some(SortMode::Size),
+        "modified" | "mtime" => Some(SortMode::Modified),
+        "explorer" => Some(SortMode::Explorer),
+        _ => None,
+    }
+}
+
 fn color_de(texto: &str) -> Option<[u8; 3]> {
     let s = texto.trim();
     let s = s.strip_prefix('#').unwrap_or(s);
@@ -538,6 +566,16 @@ pub fn repeat_animation() -> RepeatAnimation {
 /// 右键菜单主题策略。
 pub fn menu_theme() -> MenuTheme {
     config().menu_theme
+}
+
+/// 图片列表启动时的排序方式。
+pub fn sort_mode() -> SortMode {
+    config().sort_mode
+}
+
+/// 是否把当前排序结果倒序显示。
+pub fn sort_reverse() -> bool {
+    config().sort_reverse
 }
 
 pub fn aspecto() -> Aspecto {
@@ -678,6 +716,8 @@ mod pruebas {
             loop_gallery = true
             repeat_animation = "once"
             menu_theme = "dark"
+            sort_mode = "size"
+            sort_reverse = true
             [background]
             color = "#112233"
             opacity = 40
@@ -695,6 +735,8 @@ mod pruebas {
         assert!(c.loop_gallery);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
         assert_eq!(c.menu_theme, MenuTheme::Dark);
+        assert_eq!(c.sort_mode, SortMode::Size);
+        assert!(c.sort_reverse);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);
     }
@@ -734,6 +776,25 @@ mod pruebas {
             parsear("repeat_animation = \"nope\"").unwrap().repeat_animation,
             RepeatAnimation::Auto
         );
+    }
+
+    #[test]
+    fn lee_el_modo_de_orden_y_su_inversion() {
+        assert_eq!(
+            parsear("sort_mode = \"modified\"").unwrap().sort_mode,
+            SortMode::Modified
+        );
+        assert_eq!(parsear("sort_mode = \"explorer\"").unwrap().sort_mode, SortMode::Explorer);
+        assert_eq!(parsear("sort_mode = \"default\"").unwrap().sort_mode, SortMode::Default);
+        assert_eq!(parsear("sort_mode = \"nope\"").unwrap().sort_mode, SortMode::Default);
+        assert!(parsear("sort_reverse = true").unwrap().sort_reverse);
+        assert!(!parsear("sort_reverse = false").unwrap().sort_reverse);
+        let (config, errores) = parsear_detallado("sort_mode = \"nope\"\nsort_reverse = 1").unwrap();
+        assert_eq!(config.sort_mode, SortMode::Default);
+        assert!(!config.sort_reverse);
+        assert_eq!(errores.len(), 2, "{errores:?}");
+        assert!(errores.iter().any(|e| e.contains("sort_mode 的值无效")));
+        assert!(errores.iter().any(|e| e.contains("sort_reverse 应为 true 或 false")));
     }
 
     #[test]

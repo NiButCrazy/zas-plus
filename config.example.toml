@@ -38,6 +38,15 @@ menu_theme = "auto"
 # 右键菜单可临时切换当前会话的重复状态，不会写回此文件
 repeat_animation = "auto"
 
+# 图片排序方式：default（默认自然名称升序）、size（文件大小，默认从大到小）、
+# modified（修改时间，默认从新到旧）、explorer（跟随资源管理器）
+# 右键菜单“排序方式”可临时切换当前会话，不会写回此文件
+sort_mode = "default"
+
+# 是否把当前排序结果倒序显示，默认关闭
+# 右键菜单可临时切换当前会话，不会写回此文件
+sort_reverse = false
+
 [background]
 # 背景颜色，格式为 #RRGGBB
 color = "#16181D"

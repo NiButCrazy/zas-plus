@@ -33,12 +33,15 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 | `loop_gallery` | `false` | `true` / `false` | 图片列表首尾是否循环；右键菜单可临时切换 | `loop_gallery = true` |
 | `repeat_animation` | `"auto"` | `"auto"`、`"always"`、`"once"` | 动图 / SVG 动画重复策略；右键菜单可临时切换 | `repeat_animation = "once"` |
 | `menu_theme` | `"auto"` | `"auto"`、`"light"`、`"dark"` | 右键菜单主题；`auto` 跟随系统深浅色 | `menu_theme = "dark"` |
+| `sort_mode` | `"default"` | `"default"`、`"size"`、`"modified"`、`"explorer"` | 图片排序方式；`default` 自然名称升序，`size` 默认从大到小，`modified` 默认从新到旧，`explorer` 跟随资源管理器当前排序；右键菜单可临时切换 | `sort_mode = "modified"` |
+| `sort_reverse` | `false` | `true` / `false` | 是否把当前排序结果倒序；与 `sort_mode` 叠加生效；右键菜单可临时切换 | `sort_reverse = true` |
 | `background.color` | `"#16181D"` | `#RRGGBB` | 背景颜色 | `color = "#101216"` |
 | `background.opacity` | `0` | `0` ~ `90` | 背景透明度，数值越大越透明 | `opacity = 20` |
 
 说明：
 
-- 右键菜单里的透明度、背景色、透明背景模式、语言、循环查看、动画重复、信息面板等切换只影响当前会话，不会写入 `config.toml`。
+- 右键菜单里的透明度、背景色、透明背景模式、语言、循环查看、动画重复、排序方式、倒序、信息面板等切换只影响当前会话，不会写入 `config.toml`。
+- `sort_mode = "explorer"` 会优先读取已打开的同名资源管理器窗口的排序列和方向；窗口未打开时回退到该文件夹保存的视图状态。若目标列不受支持或读取失败，回退为默认自然名称升序。
 - 启动提示会区分错误类型：`config.toml` 读取/语法错误会整份回退默认，字段值或类型无效只回退对应字段；`input.toml` 只忽略无效行，其余绑定继续生效。
 - 存在配置或快捷键错误时，右上角会自动打开“配置错误”面板记录具体字段、行号和原因，右键菜单可随时重新显示或隐藏。
 - `titleless` 也可用快捷键 `B`（默认）在当前会话临时切换。
@@ -58,6 +61,8 @@ show_title_app_name = false
 loop_gallery = false
 repeat_animation = "auto"
 menu_theme = "auto"
+sort_mode = "default"
+sort_reverse = false
 
 [background]
 color = "#16181D"

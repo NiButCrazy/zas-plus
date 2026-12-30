@@ -1,9 +1,70 @@
 use std::cmp::Ordering;
+use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+use windows::Win32::UI::Shell::StrCmpLogicalW;
+use windows::core::PCWSTR;
 
 pub const EXTENSIONES: [&str; 13] = [
     "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "heic", "heif", "hif", "avif", "svg",
 ];
+
+/// 图库排序方式，配置项 `sort_mode` 与右键菜单共用。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum SortMode {
+    /// 默认自然名称升序。
+    #[default]
+    Default,
+    /// 文件大小，默认从大到小。
+    Size,
+    /// 修改时间，默认从新到旧。
+    Modified,
+    /// 跟随资源管理器的排序状态；无法读取时回退默认名称升序。
+    Explorer,
+}
+
+/// 实际参与比较的列。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SortColumn {
+    Name,
+    Size,
+    Modified,
+}
+
+/// 单列排序条件。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct SortCriterion {
+    pub column: SortColumn,
+    pub descending: bool,
+}
+
+/// 一次完整的图库排序描述。
+#[derive(Clone, Debug)]
+pub struct SortSpec {
+    /// 多列排序条件；为空时回退默认名称升序。
+    pub criteria: Vec<SortCriterion>,
+    /// 是否把最终排序结果整体反转。
+    pub reverse: bool,
+}
+
+impl SortSpec {
+    pub fn for_mode(mode: SortMode, reverse: bool) -> Self {
+        let criterion = |column, descending| SortCriterion { column, descending };
+        let criteria = match mode {
+            SortMode::Default => vec![criterion(SortColumn::Name, false)],
+            SortMode::Size => vec![criterion(SortColumn::Size, true)],
+            SortMode::Modified => vec![criterion(SortColumn::Modified, true)],
+            SortMode::Explorer => Vec::new(),
+        };
+        Self { criteria, reverse }
+    }
+}
+
+impl Default for SortSpec {
+    fn default() -> Self {
+        Self::for_mode(SortMode::Default, false)
+    }
+}
 
 /// Las imágenes de una carpeta, en el orden en que las muestra el Explorador por nombre.
 pub struct Galeria {
@@ -17,23 +78,43 @@ impl Galeria {
         Self { rutas: vec![ruta], actual: 0 }
     }
 
-    /// Lee la carpeta de `ruta`. Si no se puede, queda la foto sola.
+    /// Lee la carpeta de `ruta` con el orden predeterminado. Si no se puede, queda la foto sola.
     pub fn de_carpeta(ruta: &Path) -> Self {
-        let mut rutas: Vec<PathBuf> = ruta
+        Self::from_folder_with_sort(ruta, &SortSpec::default())
+    }
+
+    /// 按指定排序条件读取文件夹，并保持当前打开的图片为选中项。
+    pub fn from_folder_with_sort(ruta: &Path, sort_spec: &SortSpec) -> Self {
+        let load_metadata = needs_metadata(sort_spec);
+        let mut entries: Vec<Entry> = ruta
             .parent()
             .and_then(|c| std::fs::read_dir(c).ok())
             .into_iter()
             .flatten()
             .filter_map(|e| Some(e.ok()?.path()))
             .filter(|p| es_imagen(p))
+            .map(|path| Entry::new(path, load_metadata))
             .collect();
         // El archivo abierto entra siempre, aunque tenga una extensión rara.
-        if !rutas.iter().any(|p| p == ruta) {
-            rutas.push(ruta.to_path_buf());
+        if !entries.iter().any(|e| e.path == ruta) {
+            entries.push(Entry::new(ruta.to_path_buf(), load_metadata));
         }
-        rutas.sort_by_cached_key(|p| clave(p));
+        sort_entries(&mut entries, sort_spec);
+        let rutas: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
         let actual = rutas.iter().position(|p| p == ruta).unwrap_or(0);
         Self { rutas, actual }
+    }
+
+    /// 仅对当前图库重新排序，不重新枚举目录，并保留当前图片。
+    pub fn reorder(&mut self, sort_spec: &SortSpec) {
+        let load_metadata = needs_metadata(sort_spec);
+        let actual_path = self.actual().to_path_buf();
+        let rutas = std::mem::take(&mut self.rutas);
+        let mut entries: Vec<Entry> =
+            rutas.into_iter().map(|path| Entry::new(path, load_metadata)).collect();
+        sort_entries(&mut entries, sort_spec);
+        self.rutas = entries.into_iter().map(|e| e.path).collect();
+        self.actual = self.rutas.iter().position(|p| p == &actual_path).unwrap_or(0);
     }
 
     pub fn actual(&self) -> &Path {
@@ -110,55 +191,83 @@ impl Galeria {
     }
 }
 
+/// 排序时预先缓存的条目信息，避免每次比较都访问文件系统。
+struct Entry {
+    path: PathBuf,
+    /// 以 0 结尾的 UTF-16 文件名，供 StrCmpLogicalW 直接比较。
+    name: Vec<u16>,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl Entry {
+    fn new(path: PathBuf, load_metadata: bool) -> Self {
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let (size, modified) = if load_metadata {
+            std::fs::metadata(&path).map_or((0, None), |m| (m.len(), m.modified().ok()))
+        } else {
+            (0, None)
+        };
+        Self { path, name, size, modified }
+    }
+}
+
+/// 只有按大小或修改时间排序时才需要逐个读取文件元数据。
+fn needs_metadata(sort_spec: &SortSpec) -> bool {
+    sort_spec
+        .criteria
+        .iter()
+        .any(|criterion| matches!(criterion.column, SortColumn::Size | SortColumn::Modified))
+}
+
+const DEFAULT_CRITERION: SortCriterion =
+    SortCriterion { column: SortColumn::Name, descending: false };
+
+fn compare_entries(a: &Entry, b: &Entry, criterion: &SortCriterion) -> Ordering {
+    let ordering = match criterion.column {
+        SortColumn::Name => {
+            // StrCmpLogicalW 是资源管理器使用的自然排序比较器（如 img2 排在 img10 前）。
+            let result = unsafe {
+                StrCmpLogicalW(PCWSTR(a.name.as_ptr()), PCWSTR(b.name.as_ptr()))
+            };
+            result.cmp(&0)
+        }
+        SortColumn::Size => a.size.cmp(&b.size),
+        SortColumn::Modified => a.modified.cmp(&b.modified),
+    };
+    if criterion.descending { ordering.reverse() } else { ordering }
+}
+
+fn sort_entries(entries: &mut [Entry], sort_spec: &SortSpec) {
+    let default_criteria = [DEFAULT_CRITERION];
+    let criteria = if sort_spec.criteria.is_empty() {
+        &default_criteria[..]
+    } else {
+        sort_spec.criteria.as_slice()
+    };
+    entries.sort_by(|a, b| {
+        for criterion in criteria {
+            let ordering = compare_entries(a, b, criterion);
+            if ordering != Ordering::Equal {
+                return ordering;
+            }
+        }
+        a.path.cmp(&b.path)
+    });
+    if sort_spec.reverse {
+        entries.reverse();
+    }
+}
+
 fn es_imagen(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| EXTENSIONES.iter().any(|x| e.eq_ignore_ascii_case(x)))
-}
-
-/// Trozo de un nombre: los números se comparan por valor, así foto2 va antes que foto10.
-#[derive(PartialEq, Eq)]
-enum Trozo {
-    Numero(String),
-    Texto(String),
-}
-
-impl Ord for Trozo {
-    fn cmp(&self, otro: &Self) -> Ordering {
-        match (self, otro) {
-            // Sin ceros a la izquierda, más cifras es un número mayor.
-            (Trozo::Numero(a), Trozo::Numero(b)) => a.len().cmp(&b.len()).then_with(|| a.cmp(b)),
-            (Trozo::Texto(a), Trozo::Texto(b)) => a.cmp(b),
-            (Trozo::Numero(_), Trozo::Texto(_)) => Ordering::Less,
-            (Trozo::Texto(_), Trozo::Numero(_)) => Ordering::Greater,
-        }
-    }
-}
-
-impl PartialOrd for Trozo {
-    fn partial_cmp(&self, otro: &Self) -> Option<Ordering> {
-        Some(self.cmp(otro))
-    }
-}
-
-/// El nombre completo al final desempata entre «foto1» y «foto01».
-fn clave(ruta: &Path) -> (Vec<Trozo>, PathBuf) {
-    let nombre = ruta.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    let mut trozos: Vec<Trozo> = Vec::new();
-    for c in nombre.chars() {
-        match (trozos.last_mut(), c.is_ascii_digit()) {
-            (Some(Trozo::Numero(n)), true) => {
-                if n == "0" {
-                    n.clear();
-                }
-                n.push(c);
-            }
-            (Some(Trozo::Texto(t)), false) => t.push(c),
-            (_, true) => trozos.push(Trozo::Numero(c.into())),
-            (_, false) => trozos.push(Trozo::Texto(c.into())),
-        }
-    }
-    (trozos, ruta.to_path_buf())
 }
 
 #[cfg(test)]
@@ -221,6 +330,42 @@ mod pruebas {
         assert!(!g.move_by(1, false));
         assert!(g.move_by(1, true));
         assert_eq!(g.actual(), dir.join("a.png"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn sorts_by_size_and_applies_reverse() {
+        let dir = std::env::temp_dir().join(format!("zas-galeria-tamano-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.png"), vec![0u8; 10]).unwrap();
+        std::fs::write(dir.join("b.png"), vec![0u8; 30]).unwrap();
+        std::fs::write(dir.join("c.png"), vec![0u8; 20]).unwrap();
+
+        let nombres = |g: &Galeria| -> Vec<String> {
+            g.rutas
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+
+        let mut g = Galeria::from_folder_with_sort(
+            &dir.join("a.png"),
+            &SortSpec::for_mode(SortMode::Size, false),
+        );
+        assert_eq!(nombres(&g), ["b.png", "c.png", "a.png"]);
+        assert_eq!(g.actual(), dir.join("a.png"));
+
+        g.reorder(&SortSpec::for_mode(SortMode::Size, true));
+        assert_eq!(nombres(&g), ["a.png", "c.png", "b.png"]);
+        assert_eq!(g.actual(), dir.join("a.png"));
+
+        // Explorer 模式没有可用列时回退默认名称升序，倒序仍然只反转最终结果。
+        let g = Galeria::from_folder_with_sort(
+            &dir.join("c.png"),
+            &SortSpec::for_mode(SortMode::Explorer, false),
+        );
+        assert_eq!(nombres(&g), ["a.png", "b.png", "c.png"]);
+
         std::fs::remove_dir_all(dir).unwrap();
     }
 

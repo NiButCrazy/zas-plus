@@ -1065,24 +1065,38 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
     } else if p.x < r.left || p.x >= r.right || p.y < r.top || p.y >= r.bottom {
         return None; // la barra de título tiene su propio menú
     }
-    let (aspecto, hay_foto, alpha_mode, repite, loop_gallery, info_panel, has_config_errors, config_errors_visible) =
-        con_app(|a| {
-            (
-                a.aspecto(),
-                !a.en_bienvenida(),
-                a.alpha_mode(),
-                a.repite(),
-                a.loop_gallery(),
-                a.info_visible(),
-                a.has_config_errors(),
-                a.config_errors_visible(),
-            )
-        })?;
+    let (
+        aspecto,
+        hay_foto,
+        alpha_mode,
+        repite,
+        loop_gallery,
+        sort_mode,
+        sort_reverse,
+        info_panel,
+        has_config_errors,
+        config_errors_visible,
+    ) = con_app(|a| {
+        (
+            a.aspecto(),
+            !a.en_bienvenida(),
+            a.alpha_mode(),
+            a.repite(),
+            a.loop_gallery(),
+            a.sort_mode(),
+            a.sort_reverse(),
+            a.info_visible(),
+            a.has_config_errors(),
+            a.config_errors_visible(),
+        )
+    })?;
     let estado = menu::Estado {
         hay_foto,
         completa: a_pantalla_completa(hwnd),
         repite,
         loop_gallery,
+        sort_mode,
+        sort_reverse,
         info_panel,
         has_config_errors,
         config_errors_visible,
@@ -1097,6 +1111,8 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
         Some(Accion::LoopGallery) => _ = con_app(App::toggle_gallery_loop),
+        Some(Accion::SortMode(mode)) => _ = con_app(|a| a.set_sort_mode(mode)),
+        Some(Accion::SortReverse) => _ = con_app(App::toggle_sort_reverse),
         Some(Accion::InfoPanel) => _ = con_app(App::toggle_info_panel),
         Some(Accion::ErroresConfig) => _ = con_app(App::toggle_config_errors_panel),
         Some(Accion::Transparencia(transparencia)) => {
