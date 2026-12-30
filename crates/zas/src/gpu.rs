@@ -683,6 +683,56 @@ impl Gpu {
                         self.contexto.PopAxisAlignedClip();
                     }
                 }
+                UiCommand::Pill {
+                    text,
+                    top,
+                    max_width,
+                    font_size,
+                    padding_x,
+                    padding_y,
+                    fill,
+                    text_color,
+                } => {
+                    if text.is_empty() || *font_size <= 0.0 || *max_width <= 0.0 {
+                        continue;
+                    }
+                    if fill.a * opacity <= 0.0 && text_color.a * opacity <= 0.0 {
+                        continue;
+                    }
+                    let width = (*max_width).min(self.tamano.0).max(1.0);
+                    let layout =
+                        unsafe { self.ui_text_layout(text, *font_size, width, TextAlign::Center)? };
+                    let mut metrics = DWRITE_TEXT_METRICS::default();
+                    unsafe { layout.GetMetrics(&mut metrics)? };
+                    let box_w = metrics.width + *padding_x * 2.0;
+                    let box_h = metrics.height + *padding_y * 2.0;
+                    let x = (self.tamano.0 - box_w) / 2.0 + ui.offset.x;
+                    let y = *top + ui.offset.y;
+                    if box_w > 0.0 && box_h > 0.0 {
+                        let caja = rect(x, y, box_w, box_h);
+                        let pastilla = D2D1_ROUNDED_RECT {
+                            rect: caja,
+                            radiusX: box_h / 2.0,
+                            radiusY: box_h / 2.0,
+                        };
+                        unsafe {
+                            if fill.a * opacity > 0.0 {
+                                self.pincel.SetColor(&d2d_color(*fill, opacity));
+                                self.contexto.FillRoundedRectangle(&pastilla, &self.pincel);
+                            }
+                            if text_color.a * opacity > 0.0 {
+                                self.pincel.SetColor(&d2d_color(*text_color, opacity));
+                                let layout_x = (self.tamano.0 - width) / 2.0 + ui.offset.x;
+                                self.contexto.DrawTextLayout(
+                                    Vector2 { x: layout_x, y: y + *padding_y },
+                                    &layout,
+                                    &self.pincel,
+                                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
         Ok(())

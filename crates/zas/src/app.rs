@@ -5,8 +5,9 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::preferencias::{self, Aspecto};
 use crate::tiempos::{anotar, marcar};
 use crate::ui::{
-    Border as UiBorder, Button as UiButton, ButtonStyle, ButtonVisual, Color as UiColor,
-    Point as UiPoint, Rect as UiRect, Reveal, UiCommand, UiFrame,
+    Border as UiBorder, Button as UiButton, ButtonStyle, ButtonTransition, ButtonTransitionScope,
+    ButtonVisual, Color as UiColor, Easing, Point as UiPoint, Rect as UiRect, Reveal, Toast as UiToast,
+    ToastStyle, ToastTransition, UiCommand, UiFrame,
 };
 use crate::ventana::{self, Buzon};
 use crate::{adelanto, apertura, dinamico, gdi, keymap};
@@ -33,6 +34,7 @@ const ESPERA_GPU: Duration = Duration::from_millis(250);
 /// fondo cambie de golpe a la vista. Solo cubre a una GPU que no responde.
 const ESPERA_GPU_TRASLUCIDA: Duration = Duration::from_secs(3);
 const DURACION_ROTULO: Duration = Duration::from_millis(1400);
+const DURACION_TOAST: Duration = Duration::from_millis(1600);
 const DURACION_AVISO: Duration = Duration::from_secs(5);
 const PASO_ZOOM: f64 = 1.25;
 /// 缩放过渡动画时长。
@@ -165,6 +167,8 @@ pub struct App {
     rotulo: Option<(String, Instant)>,
     /// 底部提示条的淡入淡出。
     rotulo_reveal: Reveal,
+    /// 顶部居中 Toast 组件。
+    toast: UiToast,
     bienvenida: Option<Instant>,
     visible: bool,
     /// Windows ya la muestra, pero todavía no se ve: se está pintando la foto.
@@ -216,6 +220,11 @@ impl App {
             preparado: false,
             rotulo: None,
             rotulo_reveal: Reveal::new(UiPoint::ZERO),
+            toast: UiToast::new(ToastTransition {
+                show_duration: Duration::from_millis(180),
+                hide_duration: Duration::from_millis(140),
+                easing: Easing::EaseOutCubic,
+            }),
             bienvenida: None,
             visible: false,
             tapada: false,
@@ -642,8 +651,22 @@ impl App {
             return false;
         };
         self.last_button_click = Some(now);
-        self.mover(steps, false);
+        if self.can_move(steps) {
+            self.mover(steps, false);
+        } else {
+            let t = textos();
+            let message = if steps < 0 { t.at_first_image } else { t.at_last_image };
+            self.show_toast(message);
+        }
         true
+    }
+
+    /// 在视口中央上方显示一条 Toast 提示。
+    fn show_toast(&mut self, message: &str) {
+        let now = Instant::now();
+        self.toast.show(message, now);
+        ventana::temporizar(self.hwnd, ventana::T_TOAST, DURACION_TOAST);
+        self.pintar();
     }
 
     /// 松开左键或鼠标离开时清除按钮按下状态。
@@ -694,12 +717,15 @@ impl App {
     fn update_buttons(&mut self, now: Instant) -> bool {
         let density = ventana::densidad(self.hwnd);
         let padding = BUTTON_HIT_PADDING * density;
-        let (left, right, left_enabled, right_enabled) = match self.button_geometry() {
-            Some((left, right)) => (left, right, self.can_move(-1), self.can_move(1)),
-            None => (UiRect::default(), UiRect::default(), false, false),
+        let (left, right, enabled) = match self.button_geometry() {
+            Some((left, right)) => {
+                let enabled = self.galeria.as_ref().is_some_and(|g| g.posicion().1 > 1);
+                (left, right, enabled)
+            }
+            None => (UiRect::default(), UiRect::default(), false),
         };
-        let left_changed = self.previous_button.update_layout(left, padding, left_enabled, now);
-        let right_changed = self.next_button.update_layout(right, padding, right_enabled, now);
+        let left_changed = self.previous_button.update_layout(left, padding, enabled, now);
+        let right_changed = self.next_button.update_layout(right, padding, enabled, now);
         left_changed || right_changed
     }
 
@@ -707,15 +733,13 @@ impl App {
         self.previous_button.is_animating(now) || self.next_button.is_animating(now)
     }
 
-    fn button_commands(&self, now: Instant) -> Vec<UiCommand<'static>> {
-        let mut commands = Vec::new();
+    fn button_commands<'a>(&mut self, commands: &mut Vec<UiCommand<'a>>, now: Instant) {
         if self.en_bienvenida() {
-            return commands;
+            return;
         }
         let style = button_style(ventana::densidad(self.hwnd));
-        self.previous_button.draw(&mut commands, now, "‹", &style);
-        self.next_button.draw(&mut commands, now, "›", &style);
-        commands
+        self.previous_button.draw(commands, now, "‹", &style);
+        self.next_button.draw(commands, now, "›", &style);
     }
 
     pub fn ir_al_extremo(&mut self, final_: bool) {
@@ -959,6 +983,9 @@ impl App {
             }
             ventana::T_ROTULO => {
                 self.rotulo_reveal.hide(Instant::now(), true);
+            }
+            ventana::T_TOAST => {
+                self.toast.hide(Instant::now());
             }
             _ => {}
         }
@@ -1255,12 +1282,17 @@ impl App {
         let fondo = self.fondo();
         let alpha_background = self.alpha_background();
         let now = Instant::now();
-        let ui_commands = if self.gpu.is_some() {
-            self.button_commands(now)
-        } else {
-            Vec::new()
-        };
+        let toast_snapshot = self.toast.snapshot(now);
+        let mut ui_commands = Vec::new();
+        if self.gpu.is_some() {
+            self.button_commands(&mut ui_commands, now);
+            if let Some(snapshot) = toast_snapshot.as_ref() {
+                let style = toast_style(self.tamano.0, ventana::densidad(self.hwnd));
+                ui_commands.push(snapshot.command(&style));
+            }
+        }
         let buttons_running = self.gpu.is_some() && self.buttons_animating(now);
+        let toast_running = self.gpu.is_some() && self.toast.is_animating(now);
         let Some(gpu) = &mut self.gpu else {
             let base = self
                 .mostrada
@@ -1394,6 +1426,7 @@ impl App {
             || animada.is_some()
             || zoom_running
             || buttons_running
+            || toast_running
             || rotulo_running;
         let presentada = match gpu.dibujar(&escena) {
             Ok(presentada) => presentada,
@@ -1457,13 +1490,27 @@ fn button_style(density: f32) -> ButtonStyle {
         disabled: visual(UiColor::rgba(22, 24, 30, 0.35), None, 0.45),
         normal: visual(UiColor::rgba(22, 24, 30, 0.55), None, 0.94),
         hovered: visual(UiColor::rgba(22, 24, 30, 0.78), None, 0.94),
-        active: visual(
-            UiColor::rgba(22, 24, 30, 0.78),
-            Some(UiBorder { color: UiColor::rgba(255, 255, 255, 0.55), width: density }),
-            0.94,
-        ),
+        active: visual(UiColor::rgba(10, 12, 16, 0.88), None, 0.94),
         corner_radius: 22.0 * density,
         text_scale: 0.58,
+        transition: ButtonTransition {
+            duration: Duration::from_millis(120),
+            easing: Easing::EaseOutCubic,
+            scope: ButtonTransitionScope::ALL,
+        },
+    }
+}
+
+/// 顶部居中 Toast 的视觉数据，位置和大小由视口尺寸与 DPI 决定。
+fn toast_style(width: usize, density: f32) -> ToastStyle {
+    ToastStyle {
+        top_margin: 32.0 * density,
+        max_width: (width as f32 - 48.0 * density).max(1.0),
+        font_size: 14.0 * density,
+        padding_x: 14.0 * density,
+        padding_y: 7.0 * density,
+        fill: UiColor::rgba(0x16, 0x18, 0x1D, 0.82),
+        text: UiColor::rgba(255, 255, 255, 0.95),
     }
 }
 
