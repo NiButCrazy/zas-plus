@@ -1238,6 +1238,11 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
 
 // --- Utilidades para App -----------------------------------------------------------------------
 
+/// 窗口内容已经展示后恢复系统窗口过渡动画（最大化、还原等）。
+pub fn permitir_transiciones(hwnd: HWND) {
+    _ = dinamico::atributo_de_dwm(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, false);
+}
+
 pub fn tamano(hwnd: HWND) -> (usize, usize) {
     let mut r = RECT::default();
     unsafe { _ = GetClientRect(hwnd, &mut r) };

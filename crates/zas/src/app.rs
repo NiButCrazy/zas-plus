@@ -1255,6 +1255,8 @@ impl App {
                 marcar("pintado");
                 return;
             }
+            // 开屏动画未能启动或 GPU 中途丢失：窗口已显示，直接恢复过渡。
+            ventana::permitir_transiciones(self.hwnd);
             marcar("vuelo_compositor");
         } else {
             // Se suelta al final, cuando la ventana ya está pintada debajo.
@@ -1276,6 +1278,7 @@ impl App {
         if self.gpu.is_none() {
             self.pintar();
         }
+        ventana::permitir_transiciones(self.hwnd);
         marcar("vuelo_compositor");
     }
 
@@ -1404,7 +1407,9 @@ impl App {
             } else {
                 self.pintar();
             }
-            return ventana::destapar(self.hwnd);
+            ventana::destapar(self.hwnd);
+            ventana::permitir_transiciones(self.hwnd);
+            return;
         }
         // Aparece ya dibujada y transparente: al revés se vería un instante en negro.
         let presentada = self.gpu.as_ref().is_some_and(Gpu::es_compuesta) && self.pintar_cuadro();
@@ -1417,6 +1422,7 @@ impl App {
             self.por_vaciar = true;
             self.pintar();
         }
+        ventana::permitir_transiciones(self.hwnd);
     }
 
     /// Todo lo que puede esperar a que la primera foto esté en pantalla.
