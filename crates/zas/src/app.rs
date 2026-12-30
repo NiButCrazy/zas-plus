@@ -1523,17 +1523,20 @@ fn displayed_layer<'a>(
 ) -> Option<(&'a Textura, Rectangulo)> {
     let mapa = &m.foto.mapa;
     let (w, h) = (mapa.ancho, mapa.alto);
-    let a_medida = (w, h) == encajar(m.foto.original.0, m.foto.original.1, window.0, window.1);
-    let aligned = vista.esta_ajustada() && a_medida && vista.escala() <= 1.0;
-    if aligned {
-        // 像素对齐，与 GDI 首帧保持相同的位置。
-        let x = (window.0 - w) / 2;
-        let y = (window.1 - h) / 2;
+    if vista.esta_ajustada() && vista.escala() <= 1.0 {
+        // 像素对齐，与 GDI 首帧保持相同的位置。即使当前纹理还是旧的窗口尺寸，
+        // 也先按目标尺寸居中，避免新纹理到达后位置跳动。
+        let (target_w, target_h) =
+            encajar(m.foto.original.0, m.foto.original.1, window.0, window.1);
+        let x = (window.0 - target_w) / 2;
+        let y = (window.1 - target_h) / 2;
         let textura = match &m.completa {
             Completa::Lista(t) if m.foto.animada => Some(t),
             _ => m.textura.as_ref(),
         };
-        return textura.map(|t| (t, (x as f64, y as f64, w as f64, h as f64)));
+        return textura.map(|t| {
+            (t, (x as f64, y as f64, target_w as f64, target_h as f64))
+        });
     }
     if vista.esta_ajustada()
         && vista.escala() > 1.0

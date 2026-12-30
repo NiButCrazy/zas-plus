@@ -54,6 +54,8 @@ thread_local! {
     static SALIDA: Cell<Option<Instant>> = const { Cell::new(None) };
     /// 当前会话是否使用无标题栏窗口；全屏时切换只更新该状态，回到窗口后生效。
     static SIN_TITULO: Cell<bool> = const { Cell::new(false) };
+    /// 启动创建窗口后正在补应用无标题栏布局。
+    static TITLELESS_LAYOUT: Cell<bool> = const { Cell::new(false) };
     /// 是否已经为当前窗口注册了鼠标离开跟踪。
     static TRACKING_MOUSE: Cell<bool> = const { Cell::new(false) };
 }
@@ -283,6 +285,35 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
             Some(modulo.into()),
             None,
         )?;
+        // Windows 创建普通窗口时会把已去掉的标题栏补回来，创建后重新应用一次目标样式。
+        if !completa {
+            TITLELESS_LAYOUT.set(true);
+            let old_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+            let keep = old_style & (WS_VISIBLE.0 | WS_MAXIMIZE.0 | WS_MINIMIZE.0);
+            let style = WINDOW_STYLE(window_style().0 | keep);
+            SetWindowLongPtrW(hwnd, GWL_STYLE, style.0 as isize);
+            let outer = if let Some(l) = lugar.filter(|l| !l.maximizada) {
+                outer_rect_from_client_size(
+                    hwnd,
+                    style,
+                    l.interior,
+                    (l.marco.left, l.marco.top),
+                )
+            } else {
+                r
+            };
+            let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
+            _ = SetWindowPos(
+                hwnd,
+                None,
+                outer.left,
+                outer.top,
+                w,
+                h,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            TITLELESS_LAYOUT.set(false);
+        }
         marcar("creada");
         // La animación de apertura de Windows retrasaría la foto.
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
@@ -453,6 +484,26 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
     let atendido = match msg {
         // Sin borrado previo: evita un destello del fondo antes de la foto.
         WM_ERASEBKGND => return LRESULT(1),
+        // 无标题栏时顶部系统默认多留了一块非客户区，收齐到与左右一致的细边框。
+        WM_NCCALCSIZE if wp.0 != 0 && titleless_frame_active(hwnd) => unsafe {
+            let params = lp.0 as *mut NCCALCSIZE_PARAMS;
+            let window_top = (*params).rgrc[0].top;
+            let result = DefWindowProcW(hwnd, msg, wp, lp);
+            if let Some((_, visible_border)) = titleless_top_metrics(hwnd) {
+                let desired_top = window_top + visible_border;
+                if desired_top < (*params).rgrc[0].top {
+                    (*params).rgrc[0].top = desired_top;
+                }
+            }
+            return result;
+        },
+        // 顶部被收进客户区后，补回顶部及两角的边缘缩放命中区域。
+        WM_NCHITTEST if titleless_frame_active(hwnd) => {
+            if let Some(hit) = titleless_top_hit(hwnd, punto) {
+                return hit;
+            }
+            None
+        }
         WM_MENSAJE => {
             // Se saca de a uno, sin retener el canal mientras se atiende.
             while let Some(m) =
@@ -692,6 +743,119 @@ fn window_style() -> WINDOW_STYLE {
     if SIN_TITULO.get() { ESTILO_SIN_TITULO } else { ESTILO_VENTANA }
 }
 
+/// 当前窗口是否处于普通窗口的无标题栏状态。
+fn titleless_frame_active(hwnd: HWND) -> bool {
+    if !SIN_TITULO.get()
+        || (VENTANA.load(Ordering::SeqCst) == 0 && !TITLELESS_LAYOUT.get())
+    {
+        return false;
+    }
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        style & WS_CAPTION.0 == 0 && style & WS_POPUP.0 == 0 && !IsZoomed(hwnd).as_bool()
+    }
+}
+
+/// 返回无标题栏普通窗口的默认边框厚度与顶部实际应保留的可见边框厚度。
+fn titleless_top_metrics(hwnd: HWND) -> Option<(i32, i32)> {
+    unsafe {
+        let ex_style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
+        let mut frame = RECT::default();
+        if AdjustWindowRectExForDpi(
+            &mut frame,
+            ESTILO_SIN_TITULO,
+            false,
+            ex_style,
+            GetDpiForWindow(hwnd),
+        )
+        .is_err()
+        {
+            _ = AdjustWindowRectEx(&mut frame, ESTILO_SIN_TITULO, false, ex_style);
+        }
+        let border = -frame.left;
+        let mut window_rect = RECT::default();
+        if GetWindowRect(hwnd, &mut window_rect).is_err() {
+            return None;
+        }
+        let mut visible_rect = RECT::default();
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut visible_rect as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        )
+        .ok()?;
+        let hidden = (visible_rect.left - window_rect.left).max(0);
+        let visible = (border - hidden).max(0);
+        Some((border, visible))
+    }
+}
+
+/// 根据目标客户区和窗口样式计算外框矩形，含无标题栏顶部的收边补偿。
+fn outer_rect_for_client(hwnd: HWND, style: WINDOW_STYLE, mut rect: RECT) -> RECT {
+    unsafe {
+        let ex_style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
+        if AdjustWindowRectExForDpi(
+            &mut rect,
+            style,
+            false,
+            ex_style,
+            GetDpiForWindow(hwnd),
+        )
+        .is_err()
+        {
+            _ = AdjustWindowRectEx(&mut rect, style, false, ex_style);
+        }
+        // 无标题栏时顶部只保留可见细边框，按实际厚度补偿外框，避免客户区逐次变高。
+        if style.0 & WS_CAPTION.0 == 0
+            && style.0 & WS_POPUP.0 == 0
+            && let Some((border, visible)) = titleless_top_metrics(hwnd)
+        {
+            rect.top += border - visible;
+        }
+        rect
+    }
+}
+
+/// 根据目标样式和客户区尺寸生成外框，左上角放在给定位置。
+fn outer_rect_from_client_size(
+    hwnd: HWND,
+    style: WINDOW_STYLE,
+    (width, height): (usize, usize),
+    origin: (i32, i32),
+) -> RECT {
+    let client = RECT {
+        left: 0,
+        top: 0,
+        right: width as i32,
+        bottom: height as i32,
+    };
+    let outer = outer_rect_for_client(hwnd, style, client);
+    let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
+    RECT { left: origin.0, top: origin.1, right: origin.0 + w, bottom: origin.1 + h }
+}
+
+/// 顶部被收进客户区后，返回对应的边缘缩放命中结果。
+fn titleless_top_hit(hwnd: HWND, punto: (i32, i32)) -> Option<LRESULT> {
+    let (border, _) = titleless_top_metrics(hwnd)?;
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect).ok()? };
+    if punto.1 < rect.top || punto.1 >= rect.top + border {
+        return None;
+    }
+    if punto.0 < rect.left || punto.0 >= rect.right {
+        return None;
+    }
+    let hit = if punto.0 < rect.left + border {
+        HTTOPLEFT
+    } else if punto.0 >= rect.right - border {
+        HTTOPRIGHT
+    } else {
+        HTTOP
+    };
+    Some(LRESULT(hit as isize))
+}
+
 pub(crate) fn toggle_titleless(hwnd: HWND) {
     SIN_TITULO.set(!SIN_TITULO.get());
     // 全屏本身没有标题栏，切换只记录状态，回到普通窗口后生效。
@@ -710,19 +874,8 @@ fn apply_window_style(hwnd: HWND) {
         let minimized = IsIconic(hwnd).as_bool();
         let client = (!maximized && !minimized).then(|| interior(hwnd));
         SetWindowLongPtrW(hwnd, GWL_STYLE, style.0 as isize);
-        if let Some(mut outer) = client {
-            let ex_style = WINDOW_EX_STYLE(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32);
-            if AdjustWindowRectExForDpi(
-                &mut outer,
-                style,
-                false,
-                ex_style,
-                GetDpiForWindow(hwnd),
-            )
-            .is_err()
-            {
-                _ = AdjustWindowRectEx(&mut outer, style, false, ex_style);
-            }
+        if let Some(client) = client {
+            let outer = outer_rect_for_client(hwnd, style, client);
             let (w, h) = (outer.right - outer.left, outer.bottom - outer.top);
             _ = SetWindowPos(
                 hwnd,
@@ -765,14 +918,50 @@ pub(crate) fn alternar_pantalla_completa(hwnd: HWND) {
         let lugar = preferencias::lugar().filter(alcanzable).filter(|l| {
             completa && MonitorFromRect(&l.marco, MONITOR_DEFAULTTONEAREST) == pantalla
         });
-        let (estilo, r) = match lugar {
-            _ if !completa => (ESTILO_COMPLETA, info.rcMonitor),
-            Some(l) => (window_style(), l.marco),
-            None => (window_style(), centrado(&info.rcWork)),
-        };
+        let estilo = if !completa { ESTILO_COMPLETA } else { window_style() };
         SetWindowLongPtrW(hwnd, GWL_STYLE, (estilo | WS_VISIBLE).0 as isize);
+        let r = if completa {
+            if let Some(l) = lugar.filter(|l| !l.maximizada) {
+                outer_rect_from_client_size(
+                    hwnd,
+                    estilo,
+                    l.interior,
+                    (l.marco.left, l.marco.top),
+                )
+            } else {
+                lugar.map_or_else(|| centrado(&info.rcWork), |l| l.marco)
+            }
+        } else {
+            info.rcMonitor
+        };
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         _ = SetWindowPos(hwnd, None, r.left, r.top, w, h, SWP_NOZORDER | SWP_FRAMECHANGED);
+        // 刚退出全屏时 DWM 边框信息尚未更新，先切回普通窗口，再按无标题栏的实际边框精确校准一次。
+        if completa
+            && estilo.0 & WS_CAPTION.0 == 0
+            && estilo.0 & WS_POPUP.0 == 0
+            && let Some(l) = lugar.filter(|l| !l.maximizada)
+        {
+            let final_rect = outer_rect_from_client_size(
+                hwnd,
+                estilo,
+                l.interior,
+                (l.marco.left, l.marco.top),
+            );
+            let (fw, fh) = (
+                final_rect.right - final_rect.left,
+                final_rect.bottom - final_rect.top,
+            );
+            _ = SetWindowPos(
+                hwnd,
+                None,
+                final_rect.left,
+                final_rect.top,
+                fw,
+                fh,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
         if completa {
             // Nació sin barra de título: al agregarla, Windows no busca el icono por su cuenta.
             for (cual, lado) in [(ICON_SMALL, SM_CXSMICON), (ICON_BIG, SM_CXICON)] {
