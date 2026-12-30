@@ -2,9 +2,10 @@
 
 use crate::animacion::{cuadros, puede_moverse};
 use crate::color::{Perfil, icc_de_heif, icc_de_jpeg};
-use crate::foto::interpretar;
+use crate::foto::{AlphaBackground, Animado, interpretar};
 use crate::paralelo::{self, Ajuste};
 use crate::{Error, Mapa, Orientacion, Paso, reducir};
+use std::sync::atomic::AtomicBool;
 use turbojpeg::{Decompressor, Image, PixelFormat, ScalingFactor};
 
 /// Más que esto solo hace lenta la búsqueda.
@@ -74,6 +75,33 @@ pub fn svg(datos: &[u8]) {
     let r = interpretar(entero.as_bytes(), (300, 200), [1, 2, 3], 0, true, 3, &permiso);
     if let Ok(f) = r {
         entera(&f.mapa);
+    }
+    // 动画 SVG 在若干时间点检查完整绘制与局部绘制结果。
+    let cancelar = AtomicBool::new(false);
+    let Some(a) = Animado::leer(&entero, AlphaBackground::solid([1, 2, 3]), &cancelar) else {
+        return;
+    };
+    let fin = a.fin();
+    assert!(fin >= 0.0, "termina en {fin}");
+    let (mut visto, mut previo) = (None, None);
+    for t in [0.0, 0.31, 7.7] {
+        let corte = a.corte(t);
+        assert!(corte >= t && corte.is_finite(), "de {t} se corta en {corte}");
+        for t in [t, corte, if fin.is_finite() { fin } else { 1e6 }] {
+            if let Ok((m, _)) = a.pintar(t, (60, 40), 1, &cancelar) {
+                entera(&m);
+            }
+            // 模拟屏幕显示：每帧叠加到上一帧，只处理变化区域。
+            let texto = a.texto(t);
+            let r = a.pintar_texto(&texto, previo.as_ref(), (60, 40), 1, &cancelar);
+            if let Ok((cuadro, arbol)) = r {
+                if let Some(c) = cuadro {
+                    entera(&c.mapa);
+                    assert!(c.sobre(&mut visto).is_some(), "una parte fuera de lugar");
+                }
+                previo = Some(arbol);
+            }
+        }
     }
 }
 

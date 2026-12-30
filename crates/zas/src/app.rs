@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
 use zas_nucleo::{
-    AlphaBackground, AlphaMode, Animacion, Cargador, Foto, Galeria, Mapa, Orientacion, Vista,
-    compose_checkerboard, encajar, nucleos,
+    AlphaBackground, AlphaMode, Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion,
+    Vista, compose_checkerboard, encajar, nucleos,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -494,11 +494,20 @@ impl App {
         };
         // El aviso pudo ser de una animación anterior, que ya no está.
         if m.ruta == *ruta
-            && let Some(cuadro) = a.tomar()
-            && let Some(t) = subir_girado(gpu, &cuadro, m.giro)
+            && let Some(cambio) = a.tomar(&mut self.cuadro)
+            && let Some(cuadro) = &self.cuadro
         {
-            m.completa = Completa::Lista(t);
-            self.cuadro = Some(cuadro);
+            let retocada = match (&m.completa, cambio) {
+                (Completa::Lista(t), Cambio::Parte { x, y, ancho, alto }) if m.giro == 0 => {
+                    gpu.retocar(t, cuadro, (x, y, ancho, alto)).is_ok()
+                }
+                _ => false,
+            };
+            if !retocada {
+                // 局部更新失败时旧纹理已不完整，必须重新上传完整画面。
+                m.completa =
+                    subir_girado(gpu, cuadro, m.giro).map_or(Completa::No, Completa::Lista);
+            }
             self.pintar();
         }
     }

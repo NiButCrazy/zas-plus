@@ -5,8 +5,9 @@
 //! se calcula cuánta memoria va a hacer falta.
 
 use super::{AlphaBackground, AlphaMode, Error};
-use crate::{Mapa, Paso, Permiso, encajar};
-use resvg::tiny_skia::{PixmapMut, Transform};
+use crate::{Cuadro, Mapa, Paso, Permiso, encajar};
+use cambios::Cambio;
+use resvg::tiny_skia::{PixmapMut, Rect, Transform};
 use resvg::usvg::{
     self, Group, ImageHrefResolver, ImageKind, Node, Options, Paint, Resolvers, Tree,
 };
@@ -15,6 +16,7 @@ use std::sync::{LazyLock, Mutex, mpsc};
 use std::time::Duration;
 
 mod animado;
+mod cambios;
 mod fuentes;
 #[cfg(not(windows))]
 mod propio;
@@ -222,17 +224,26 @@ impl Animado {
         hilos: usize,
         cancelar: &AtomicBool,
     ) -> Result<(Mapa, (usize, usize)), Error> {
-        self.pintar_texto(&self.texto(t), destino, hilos, cancelar)
+        pintar(&arbol(&self.texto(t))?, destino, hilos, cancelar, self.background)
     }
 
+    /// 与上一帧比较后只绘制发生变化的区域；画面无变化时不返回新帧。
     pub fn pintar_texto(
         &self,
         texto: &str,
+        antes: Option<&Tree>,
         destino: (usize, usize),
         hilos: usize,
         cancelar: &AtomicBool,
-    ) -> Result<(Mapa, (usize, usize)), Error> {
-        pintar(&arbol(texto)?, destino, hilos, cancelar, self.background)
+    ) -> Result<(Option<Cuadro>, Tree), Error> {
+        let arbol = arbol(texto)?;
+        let zona = match antes.map_or(Cambio::Todo, |a| Cambio::entre(a, &arbol)) {
+            Cambio::Nada => return Ok((None, arbol)),
+            Cambio::Parte(r) => Some(r),
+            Cambio::Todo => None,
+        };
+        let (cuadro, _) = pintar_zona(&arbol, zona, destino, hilos, cancelar, self.background)?;
+        Ok((cuadro, arbol))
     }
 }
 
@@ -243,6 +254,19 @@ fn pintar(
     cancelar: &AtomicBool,
     background: AlphaBackground,
 ) -> Result<(Mapa, (usize, usize)), Error> {
+    let (cuadro, original) = pintar_zona(arbol, None, destino, hilos, cancelar, background)?;
+    Ok((cuadro.ok_or(Error::Danada)?.mapa, original))
+}
+
+/// 绘制整幅画面，或按绘图坐标仅绘制 `zona` 指定的区域。
+fn pintar_zona(
+    arbol: &Tree,
+    zona: Option<Rect>,
+    destino: (usize, usize),
+    hilos: usize,
+    cancelar: &AtomicBool,
+    background: AlphaBackground,
+) -> Result<(Option<Cuadro>, (usize, usize)), Error> {
     let (w, h) = (arbol.size().width() as f64, arbol.size().height() as f64);
     let escala = (LADO / w).min(LADO / h).min((PIXELES / (w * h)).sqrt());
     let medida = |x: f64| (x * escala).round().clamp(1.0, LADO) as usize;
@@ -254,6 +278,22 @@ fn pintar(
     // dibujos se hacen de una vez.
     let mut medir = Medir::default();
     medir.capas(arbol.root(), ts, (ancho as f64, alto as f64), 0)?;
+    let zona = zona.filter(|_| !medir.entero).map(|r| {
+        // 抗锯齿效果会略微超出边界，因此向外预留 2 像素。
+        let desde = |v: f32, k: f32| ((v * k).floor() as f64 - 2.0).max(0.0) as usize;
+        let hasta =
+            |v: f32, k: f32, tope| (((v * k).ceil() as f64 + 2.0).max(0.0) as usize).min(tope);
+        let (x, y) = (desde(r.left(), ts.sx), desde(r.top(), ts.sy));
+        let (x1, y1) = (hasta(r.right(), ts.sx, ancho), hasta(r.bottom(), ts.sy, alto));
+        (x, y, x1.saturating_sub(x), y1.saturating_sub(y))
+    });
+    // 如果变化区域接近整幅画面，拆开绘制没有收益。
+    let zona = zona.filter(|(_, _, w, h)| w * h * 4 < ancho * alto * 3);
+    let lugar = zona.map(|(x, y, ..)| (x, y));
+    let (zx, zy, ancho, alto) = zona.unwrap_or((0, 0, ancho, alto));
+    if ancho * alto == 0 {
+        return Ok((None, original)); // 变化发生在外接区域之外
+    }
     let filas = if medir.entero { alto } else { (alto / (hilos * 4).max(1)).clamp(64, 512) };
     let hilos = if medir.entero {
         1
@@ -272,7 +312,7 @@ fn pintar(
         }
         let filas = pixeles.len() / ancho / 4;
         let mut lienzo = PixmapMut::from_bytes(pixeles, ancho as u32, filas as u32).unwrap();
-        resvg::render(arbol, ts.post_translate(0.0, -(y as f32)), &mut lienzo);
+        resvg::render(arbol, ts.post_translate(-(zx as f32), -((zy + y) as f32)), &mut lienzo);
     });
     if cancelar.load(Relaxed) {
         return Err(Error::Cancelada);
@@ -280,7 +320,7 @@ fn pintar(
     por_partes(&mut mapa, filas, hilos, |_, pixeles| {
         apoyar_parte(pixeles, background);
     });
-    Ok((mapa, original))
+    Ok((Some(Cuadro { mapa, lugar }), original))
 }
 
 /// Reparte las filas del mapa entre los hilos. `hacer` recibe el lugar de la primera y los píxeles.

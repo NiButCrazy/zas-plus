@@ -6,7 +6,7 @@ use crate::ui::{Border, Color as UiColor, TextAlign, UiCommand, UiFrame};
 use crate::{dinamico, idioma, ventana};
 use std::cell::OnceCell;
 use std::time::Duration;
-use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, HWND};
+use windows::Win32::Foundation::{DXGI_STATUS_OCCLUDED, E_INVALIDARG, HWND};
 use windows::Win32::Graphics::Direct2D::{Common::*, *};
 use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP};
 use windows::Win32::Graphics::DirectWrite::*;
@@ -353,6 +353,29 @@ impl Gpu {
         let tamano = D2D_SIZE_U { width: m.ancho as u32, height: m.alto as u32 };
         let datos = Some(m.bgrx.as_ptr().cast());
         unsafe { self.contexto.CreateBitmap(tamano, datos, m.ancho as u32 * 4, &props) }
+    }
+
+    /// 仅更新已上传纹理中的变化区域；`m` 仍是完整图像。
+    pub fn retocar(
+        &self,
+        t: &Textura,
+        m: &Mapa,
+        (x, y, ancho, alto): (usize, usize, usize, usize),
+    ) -> Result<()> {
+        let mide = unsafe { t.GetPixelSize() };
+        let entra = x + ancho <= m.ancho && y + alto <= m.alto && ancho * alto > 0;
+        if !entra || (mide.width as usize, mide.height as usize) != (m.ancho, m.alto) {
+            return Err(E_INVALIDARG.into());
+        }
+        let zona = D2D_RECT_U {
+            left: x as u32,
+            top: y as u32,
+            right: (x + ancho) as u32,
+            bottom: (y + alto) as u32,
+        };
+        let datos = m.bgrx[(y * m.ancho + x) * 4..].as_ptr().cast();
+        // 读取 `alto` 行、每行 `ancho` 个像素的数据，前面已确认不会越界。
+        unsafe { t.CopyFromMemory(Some(&zona), datos, m.ancho as u32 * 4) }
     }
 
     /// Pinta y presenta. Devuelve `false` si la ventana está tapada y no hace falta apurarse.

@@ -1,7 +1,7 @@
 //! GIF, WebP, PNG y SVG animados: un hilo prepara cada cuadro y lo entrega cuando le toca.
 
 use crate::color::Perfil;
-use crate::foto::{Animado, AlphaBackground, PILA_LARGA};
+use crate::foto::{AlphaBackground, Animado, PILA_LARGA};
 use crate::foto::{a_mapa, a_salvo, apoyar_con_fondo, leer, limites};
 use crate::{Error, Mapa, nucleos, validar_dimensiones};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
@@ -29,10 +29,48 @@ const RECOVERY_FRAMES: u32 = 12;
 /// Cuánto se ve el final de un SVG que termina antes de volver a empezar.
 const PAUSA: f64 = 1.0;
 
+/// 完整图像，或相对上一帧仅发生变化的部分及其位置。
+pub struct Cuadro {
+    pub mapa: Mapa,
+    pub lugar: Option<(usize, usize)>,
+}
+
+/// 当前可见图像的变化范围。
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Cambio {
+    Todo,
+    /// 起始坐标与宽高。
+    Parte {
+        x: usize,
+        y: usize,
+        ancho: usize,
+        alto: usize,
+    },
+}
+
+impl Cuadro {
+    /// 将变化部分叠加到当前显示的画面上；位置不匹配时返回 None。
+    pub fn sobre(self, visto: &mut Option<Mapa>) -> Option<Cambio> {
+        let Some((x, y)) = self.lugar else {
+            *visto = Some(self.mapa);
+            return Some(Cambio::Todo);
+        };
+        let (v, Mapa { ancho, alto, bgrx }) = (visto.as_mut()?, self.mapa);
+        if x + ancho > v.ancho || y + alto > v.alto {
+            return None;
+        }
+        let filas = v.bgrx.chunks_exact_mut(v.ancho * 4).skip(y);
+        for (destino, origen) in filas.zip(bgrx.chunks_exact(ancho * 4)) {
+            destino[x * 4..][..ancho * 4].copy_from_slice(origen);
+        }
+        Some(Cambio::Parte { x, y, ancho, alto })
+    }
+}
+
 #[derive(Default)]
 struct Estado {
     /// El cuadro que toca ahora, hasta que alguien lo muestre.
-    cuadro: Option<Mapa>,
+    cuadro: Option<Cuadro>,
     /// El lado más largo con el que se la está viendo.
     lado: usize,
     /// Si se repite sin que nadie lo pida. Nada mientras no se sepa que se mueve.
@@ -109,11 +147,12 @@ impl Animacion {
         e.pedido
     }
 
-    /// El cuadro que toca. Mientras nadie lo tome, la animación espera.
-    pub fn tomar(&self) -> Option<Mapa> {
+    /// 将当前帧叠加到上一帧，并返回变化范围；无人取帧时动画会等待。
+    pub fn tomar(&self, visto: &mut Option<Mapa>) -> Option<Cambio> {
         let cuadro = self.0.estado().cuadro.take();
+        let cambio = cuadro.and_then(|c| c.sobre(visto));
         self.0.cambio.notify_all();
-        cuadro
+        cambio
     }
 
     /// Con qué tamaño se la ve ahora, en píxeles: el lado más largo. Un SVG se dibuja a esa medida;
@@ -241,7 +280,7 @@ fn reproducir(
             if !esperar_hasta(c, toca) {
                 return Ok(());
             }
-            if !entregar(c, mapa, &avisar) {
+            if !entregar(c, Cuadro { mapa, lugar: None }, &avisar) {
                 return Ok(());
             }
             vistos += 1;
@@ -263,7 +302,7 @@ fn reproducir(
 }
 
 /// Deja el cuadro para que lo muestren. `false` si hay que parar.
-fn entregar(c: &Compartido, mapa: Mapa, avisar: &impl Fn()) -> bool {
+fn entregar(c: &Compartido, cuadro: Cuadro, avisar: &impl Fn()) -> bool {
     let mut e = c.estado();
     // El anterior sigue sin mostrarse: la ventana está ocupada o minimizada.
     while e.cuadro.is_some() && !e.parar {
@@ -272,7 +311,7 @@ fn entregar(c: &Compartido, mapa: Mapa, avisar: &impl Fn()) -> bool {
     if e.parar {
         return false;
     }
-    e.cuadro = Some(mapa);
+    e.cuadro = Some(cuadro);
     drop(e);
     avisar();
     true
@@ -294,6 +333,10 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
     // 当前稳定渲染边长，以及连续快帧计数，用于尺寸稳定后自动恢复清晰度。
     let mut last_size = 0usize;
     let mut fast_frames = 0u32;
+    // El último dibujo, para pintar solo lo que cambie; y si desde el último entero hubo partes.
+    let (mut previo, mut con_partes) = (None, false);
+    // 简单图形先从单线程开始，避免每帧创建线程的开销；耗时过快或过慢时再调整。
+    let mut hilos = 1;
     let mut e = c.estado();
     loop {
         if e.parar {
@@ -350,14 +393,29 @@ fn mover(c: &Compartido, a: &Animado, avisar: impl Fn()) -> Result<(), Error> {
         terminado = if quieto { lado } else { 0 };
         let empezo = Instant::now();
         let texto = a.texto(momento);
-        if texto != visto || medida != lado_visto {
-            let (mapa, _) = a.pintar_texto(&texto, (medida, medida), nucleos(), &c.cancelar)?;
-            (visto, lado_visto) = (texto, medida);
+        // 截断一条斜率很小的线时只有边缘像素变化：静止帧必须完整重绘一次。
+        let entero = medida != lado_visto || (quieto && con_partes);
+        if texto != visto || entero {
+            let antes = previo.as_ref().filter(|_| !entero);
+            let medidas = (medida, medida);
+            let (cuadro, arbol) = a.pintar_texto(&texto, antes, medidas, hilos, &c.cancelar)?;
+            (visto, lado_visto, previo) = (texto, medida, Some(arbol));
             let costo = empezo.elapsed();
-            if !entregar(c, mapa, &avisar) {
+            let parte = cuadro.as_ref().is_none_or(|c| c.lugar.is_some());
+            con_partes = parte && (con_partes || cuadro.is_some());
+            if let Some(cuadro) = cuadro
+                && !entregar(c, cuadro, &avisar)
+            {
                 return Ok(());
             }
-            if !quieto && !resized {
+            // 只有用满全部核心时，单帧耗时才能用于判断是否需要降级。
+            let con_todos = hilos >= nucleos();
+            if costo > PASO / 2 {
+                hilos = nucleos();
+            } else if parte && costo < PASO / 8 {
+                hilos = 1;
+            }
+            if !quieto && !resized && con_todos {
                 if costo > DEMASIADO_LENTO && repite {
                     // Ya no hay nada que repetir: llega hasta su final, y si no tiene, queda como está.
                     pesado = true;
@@ -436,6 +494,12 @@ mod pruebas {
         r
     }
 
+    fn tomar(a: &Animacion) -> Mapa {
+        let mut m = None;
+        assert_eq!(a.tomar(&mut m), Some(Cambio::Todo));
+        m.unwrap()
+    }
+
     const ROJO: [u8; 4] = [255, 0, 0, 255];
     const VERDE: [u8; 4] = [0, 255, 0, 255];
 
@@ -459,7 +523,7 @@ mod pruebas {
         let mut tiempos = Vec::new();
         for i in 0..6 {
             tiempos.push(rx.recv_timeout(Duration::from_secs(5)).unwrap());
-            let m = a.tomar().unwrap();
+            let m = tomar(&a);
             assert_eq!((m.ancho, m.alto), (8, 6));
             let esperado = if i % 2 == 0 { [0, 0, 255, 255] } else { [0, 255, 0, 255] };
             assert_eq!(m.bgrx[..4], esperado, "cuadro {i}");
@@ -509,7 +573,7 @@ mod pruebas {
         a.mirar(200.0);
         let (mut vistos, mut ultimo) = (0, None);
         while rx.recv_timeout(Duration::from_millis(500)).is_ok() {
-            let m = a.tomar().unwrap();
+            let m = tomar(&a);
             assert_eq!((m.ancho, m.alto), (200, 100));
             vistos += 1;
             ultimo = Some(m);
@@ -519,7 +583,7 @@ mod pruebas {
         // Al ampliarla, se dibuja de nuevo con más detalle, y una sola vez.
         a.mirar(400.0);
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(a.tomar().unwrap().ancho, 400);
+        assert_eq!(tomar(&a).ancho, 400);
         assert!(rx.recv_timeout(Duration::from_millis(200)).is_err());
         drop(a);
         std::fs::remove_file(ruta).unwrap();
@@ -566,7 +630,7 @@ mod pruebas {
         let (tx, rx) = mpsc::channel();
         let a = Animacion::nueva(ruta.clone(), [0; 3], None, move || _ = tx.send(()));
         rx.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(a.tomar().is_some());
+        tomar(&a);
         // El hilo terminó y soltó el aviso: no viene nada más.
         let fin = rx.recv_timeout(Duration::from_secs(5));
         assert_eq!(fin, Err(mpsc::RecvTimeoutError::Disconnected));
@@ -592,7 +656,7 @@ mod pruebas {
     fn ver(a: &Animacion, rx: &mpsc::Receiver<()>, cuantos: usize) -> Vec<[u8; 4]> {
         let mut v = Vec::new();
         while v.len() < cuantos && rx.recv_timeout(Duration::from_millis(600)).is_ok() {
-            v.push(a.tomar().unwrap().bgrx[..4].try_into().unwrap());
+            v.push(tomar(a).bgrx[..4].try_into().unwrap());
         }
         v
     }
@@ -649,7 +713,7 @@ mod pruebas {
         let (mut finales, mut antes) = (0, 0);
         while finales < 2 {
             rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            let verde = a.tomar().unwrap().bgrx[1];
+            let verde = tomar(&a).bgrx[1];
             assert!(verde >= antes || antes == 255, "salta de {antes} a {verde}");
             finales += (verde == 255) as usize;
             antes = verde;
@@ -677,5 +741,49 @@ mod pruebas {
         assert!(ver(&a, &rx, 999).last().unwrap()[1] > 250);
         drop(a);
         std::fs::remove_file(ruta).unwrap();
+    }
+
+    #[test]
+    fn lo_que_se_mueve_en_un_rincon_llega_por_partes_y_termina_igual() {
+        let svg = "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 50'><style>\
+            @keyframes a{to{transform:translate(30px,3px) rotate(20deg)}}\
+            .m{animation:a .3s linear forwards}</style><circle cx='50' cy='25' r='24' fill='#36c'/>\
+            <rect class='m' width='9' height='9' fill='red'/></svg>";
+        let ruta = poner("rincon.svg", svg.as_bytes());
+        let (tx, rx) = mpsc::channel();
+        let a = Animacion::nueva(ruta.clone(), [9; 3], None, move || _ = tx.send(()));
+        a.mirar(800.0);
+        let (mut visto, mut cambios) = (None, Vec::new());
+        while rx.recv_timeout(Duration::from_millis(500)).is_ok() {
+            cambios.push(a.tomar(&mut visto).unwrap());
+        }
+        std::fs::remove_file(ruta).unwrap();
+        assert!(cambios.len() > 3, "{cambios:?}");
+        // 首帧和末帧是完整画面，中间只传输变化的小区域。
+        let (medio, final_) = (&cambios[1..cambios.len() - 1], cambios.last());
+        assert_eq!((cambios[0], final_), (Cambio::Todo, Some(&Cambio::Todo)));
+        for c in medio {
+            let Cambio::Parte { ancho, alto, .. } = c else { panic!("{cambios:?}") };
+            assert!(ancho * alto < 800 * 400 / 5, "{c:?}");
+        }
+        let no = AtomicBool::new(false);
+        let s = Animado::leer(svg, AlphaBackground::solid([9; 3]), &no).unwrap();
+        let (entero, _) = s.pintar(s.fin(), (800, 800), 1, &no).unwrap();
+        assert!(visto.unwrap().bgrx == entero.bgrx);
+    }
+
+    #[test]
+    fn una_parte_solo_entra_en_su_lugar() {
+        let mapa = |ancho, alto, v| Mapa { ancho, alto, bgrx: vec![v; ancho * alto * 4] };
+        let parte = |x, y| Cuadro { mapa: mapa(2, 1, 7), lugar: Some((x, y)) };
+        let mut m = None;
+        assert_eq!(parte(0, 0).sobre(&mut m), None);
+        m = Some(mapa(4, 3, 0));
+        assert_eq!(parte(3, 0).sobre(&mut m), None);
+        assert_eq!(parte(0, 3).sobre(&mut m), None);
+        let c = parte(1, 2).sobre(&mut m);
+        assert_eq!(c, Some(Cambio::Parte { x: 1, y: 2, ancho: 2, alto: 1 }));
+        let unos: Vec<_> = m.unwrap().bgrx.iter().step_by(4).copied().collect();
+        assert_eq!(unos, [0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0]);
     }
 }
