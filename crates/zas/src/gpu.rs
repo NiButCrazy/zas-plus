@@ -58,8 +58,8 @@ impl Dispositivos {
             SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
             BufferCount: 2,
-            // Son los valores que exige cada tipo de salida.
-            Scaling: if compuesta { DXGI_SCALING_STRETCH } else { DXGI_SCALING_NONE },
+            // 窗口尺寸变化到新帧呈现之间，旧缓冲会拉伸到窗口大小，不会对齐到角落闪一下。
+            Scaling: DXGI_SCALING_STRETCH,
             AlphaMode: if compuesta {
                 DXGI_ALPHA_MODE_PREMULTIPLIED
             } else {
