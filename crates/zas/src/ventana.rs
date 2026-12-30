@@ -285,8 +285,8 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
             Some(modulo.into()),
             None,
         )?;
-        // Windows 创建普通窗口时会把已去掉的标题栏补回来，创建后重新应用一次目标样式。
-        if !completa {
+        // Windows 创建普通窗口时会把已去掉的标题栏补回来，仅对无标题栏窗口在创建后重新应用目标样式。
+        if !completa && SIN_TITULO.get() {
             TITLELESS_LAYOUT.set(true);
             let old_style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
             let keep = old_style & (WS_VISIBLE.0 | WS_MAXIMIZE.0 | WS_MINIMIZE.0);
