@@ -355,7 +355,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
             _ = dinamico::atributo_de_dwm(hwnd, atributo, true);
         }
-        aplicar_fondo_titulo(hwnd);
+        aplicar_fondo_titulo(hwnd, preferencias::aspecto().color);
         Ok(hwnd)
     }
 }
@@ -843,12 +843,25 @@ fn window_style() -> WINDOW_STYLE {
 }
 
 /// 按配置为带系统标题栏的普通窗口启用或关闭 Windows 11 亚克力标题栏。
-fn aplicar_fondo_titulo(hwnd: HWND) {
+pub(crate) fn aplicar_fondo_titulo(hwnd: HWND, color: [u8; 3]) {
     let activo = preferencias::titlebar_acrylic()
         && !SIN_TITULO.get()
         && !a_pantalla_completa(hwnd);
-    let fondo = if activo { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_NONE };
+    // 关闭时恢复系统默认背景，避免显式 NONE 把原版深色标题栏变成纯黑。
+    let fondo = if activo { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_AUTO };
+    // 自定义标题栏颜色会覆盖亚克力背景材质，仅在未开启亚克力时使用背景颜色。
+    let caption = if activo {
+        COLORREF(DWMWA_COLOR_DEFAULT)
+    } else {
+        gdi::colorref(color)
+    };
     unsafe {
+        _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&raw const caption).cast(),
+            size_of::<COLORREF>() as u32,
+        );
         _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_SYSTEMBACKDROP_TYPE,
@@ -1013,7 +1026,10 @@ fn apply_window_style(hwnd: HWND) {
             );
         }
     }
-    aplicar_fondo_titulo(hwnd);
+    aplicar_fondo_titulo(
+        hwnd,
+        con_app(|a| a.aspecto().color).unwrap_or_else(|| preferencias::aspecto().color),
+    );
     con_app(|a| a.cambiar_tamano(true));
 }
 
@@ -1089,7 +1105,10 @@ pub(crate) fn alternar_pantalla_completa(hwnd: HWND) {
             _ = ShowWindow(hwnd, SW_MAXIMIZE);
         }
     }
-    aplicar_fondo_titulo(hwnd);
+    aplicar_fondo_titulo(
+        hwnd,
+        con_app(|a| a.aspecto().color).unwrap_or_else(|| preferencias::aspecto().color),
+    );
     con_app(|a| a.cambiar_tamano(true));
 }
 

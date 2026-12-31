@@ -339,6 +339,7 @@ impl App {
 
     pub fn cambiar_aspecto(&mut self, nuevo: Aspecto) {
         let antes = std::mem::replace(&mut self.opciones.aspecto, nuevo);
+        ventana::aplicar_fondo_titulo(self.hwnd, nuevo.color);
         if self.gpu.as_ref().is_some_and(|g| !g.es_compuesta()) && self.necesita_compositor() {
             // La actual sigue pintando hasta que llegue la que sale por el compositor.
             self.pedir_otra_gpu();
