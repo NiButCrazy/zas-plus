@@ -11,7 +11,7 @@ use crate::tiempos::marcar;
 use crate::{apertura, dinamico, gdi, single_instance};
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
@@ -32,6 +32,7 @@ pub const T_GPU: usize = 4;
 pub const T_VUELO: usize = 5;
 pub const T_TOAST: usize = 6;
 pub const T_PRELOAD: usize = 7;
+const T_ACRILICO: usize = 8;
 const WM_MENSAJE: u32 = WM_APP;
 /// `WS_CLIPCHILDREN`: lo que pinte la ventana no pisa el lienzo de la GPU.
 const ESTILO_VENTANA: WINDOW_STYLE = WINDOW_STYLE(WS_OVERLAPPEDWINDOW.0 | WS_CLIPCHILDREN.0);
@@ -41,6 +42,8 @@ const ESTILO_SIN_TITULO: WINDOW_STYLE =
 const ESTILO_COMPLETA: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 
 static VENTANA: AtomicIsize = AtomicIsize::new(0);
+/// 第一帧显示完成后再启用标题栏亚克力，避免首帧整窗透出亚克力。
+static ACRILICO_LISTO: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -379,6 +382,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
             _ = dinamico::atributo_de_dwm(hwnd, atributo, true);
         }
+        ACRILICO_LISTO.store(false, Ordering::Relaxed);
         aplicar_fondo_titulo(hwnd, preferencias::aspecto().color);
         Ok(hwnd)
     }
@@ -583,6 +587,14 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
                 r
             };
             con_app(|a| a.repintar(borrada))
+        }
+        WM_TIMER if wp.0 == T_ACRILICO => {
+            unsafe { _ = KillTimer(Some(hwnd), wp.0) };
+            ACRILICO_LISTO.store(true, Ordering::Relaxed);
+            let color = con_app(|a| a.aspecto().color)
+                .unwrap_or_else(|| preferencias::aspecto().color);
+            aplicar_fondo_titulo(hwnd, color);
+            Some(())
         }
         WM_TIMER => {
             unsafe { _ = KillTimer(Some(hwnd), wp.0) };
@@ -880,13 +892,17 @@ fn window_style() -> WINDOW_STYLE {
 /// 按配置为带系统标题栏的普通窗口启用或关闭 Windows 11 亚克力标题栏。
 pub(crate) fn aplicar_fondo_titulo(hwnd: HWND, color: [u8; 3]) {
     let activo = preferencias::titlebar_acrylic()
+        && ACRILICO_LISTO.load(Ordering::Relaxed)
         && !SIN_TITULO.get()
         && !a_pantalla_completa(hwnd);
     // 关闭时恢复系统默认背景，避免显式 NONE 把原版深色标题栏变成纯黑。
     let fondo = if activo { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_AUTO };
     // 自定义标题栏颜色会覆盖亚克力背景材质，仅在未开启亚克力时使用背景颜色。
+    // 开启亚克力但首帧尚未完成时，用接近亚克力的标题栏颜色过渡，避免明显闪变。
     let caption = if activo {
         COLORREF(DWMWA_COLOR_DEFAULT)
+    } else if preferencias::titlebar_acrylic() {
+        COLORREF(0x00545454)
     } else {
         gdi::colorref(color)
     };
@@ -1368,6 +1384,14 @@ fn mostrar_con(hwnd: HWND, normal: SHOW_WINDOW_CMD) {
         let como = if IsZoomed(hwnd).as_bool() { SW_SHOWMAXIMIZED } else { normal };
         _ = ShowWindow(hwnd, como);
     }
+    programar_acrilico_titulo(hwnd);
+}
+
+/// 窗口显示后延迟启用标题栏亚克力，让图片先出现在第一帧。
+fn programar_acrilico_titulo(hwnd: HWND) {
+    if preferencias::titlebar_acrylic() && !ACRILICO_LISTO.load(Ordering::Relaxed) {
+        unsafe { _ = SetTimer(Some(hwnd), T_ACRILICO, 10, None) };
+    }
 }
 
 pub fn activar(hwnd: HWND) {
@@ -1391,6 +1415,7 @@ pub fn destapar(hwnd: HWND) {
     marcar("validada");
     tapar(hwnd, false);
     marcar("destapada");
+    programar_acrilico_titulo(hwnd);
     unsafe { _ = SetForegroundWindow(hwnd) };
 }
 
