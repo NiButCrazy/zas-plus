@@ -406,7 +406,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "medidor"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "turbojpeg",
  "windows",
@@ -1139,7 +1139,7 @@ dependencies = [
 
 [[package]]
 name = "zas"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "embed-resource",
  "toml",
@@ -1150,7 +1150,7 @@ dependencies = [
 
 [[package]]
 name = "zas-nucleo"
-version = "1.6.0"
+version = "1.6.1"
 dependencies = [
  "image",
  "kamadak-exif",
