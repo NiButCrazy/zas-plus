@@ -4,7 +4,6 @@ use crate::app::App;
 use crate::keymap::{self, Action as KeyAction};
 use crate::ventana;
 use crate::{clipboard, dinamico, preferencias};
-use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::HWND;
 
 /// 执行一个快捷键动作；返回 `None` 表示当前上下文不处理该动作。
@@ -77,7 +76,12 @@ pub(crate) fn execute_shortcut(
             if repeated {
                 return None;
             }
-            let path = current_path()?;
+            let source = current_source()?;
+            let path = source.disk_path().to_path_buf();
+            // 压缩包内的图片只是虚拟条目，不执行文件复制。
+            if source.is_zip() {
+                return None;
+            }
             let _ = clipboard::copy_file(hwnd, &path);
             Some(())
         }
@@ -85,7 +89,8 @@ pub(crate) fn execute_shortcut(
             if repeated {
                 return None;
             }
-            let path = current_path()?;
+            let source = current_source()?;
+            let path = source.disk_path();
             let _ = clipboard::copy_text(hwnd, path.as_os_str());
             Some(())
         }
@@ -93,16 +98,18 @@ pub(crate) fn execute_shortcut(
             if repeated {
                 return None;
             }
-            let path = current_path()?;
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            let _ = clipboard::copy_text(hwnd, name);
+            let source = current_source()?;
+            let name = source.file_name();
+            let _ = clipboard::copy_text(hwnd, std::ffi::OsStr::new(&name));
             Some(())
         }
         KeyAction::ShowInFolder => {
             if repeated {
                 return None;
             }
-            let path = current_path()?;
+            let source = current_source()?;
+            // 压缩包条目退化为在资源管理器中定位压缩包本身。
+            let path = source.disk_path().to_path_buf();
             let _ = dinamico::show_in_folder(hwnd, &path);
             Some(())
         }
@@ -110,7 +117,12 @@ pub(crate) fn execute_shortcut(
             if repeated {
                 return None;
             }
-            let path = current_path()?;
+            let source = current_source()?;
+            // 外部程序无法直接访问压缩包内虚拟路径。
+            if source.is_zip() {
+                return None;
+            }
+            let path = source.disk_path().to_path_buf();
             let _ = dinamico::open_with_app(hwnd, &application, &path);
             Some(())
         }
@@ -150,6 +162,9 @@ pub(crate) fn execute_shortcut(
     }
 }
 
-fn current_path() -> Option<PathBuf> {
-    ventana::con_app(|a| a.current_path().map(Path::to_path_buf)).flatten()
+use zas_nucleo::ImageSource;
+
+fn current_source() -> Option<ImageSource> {
+    ventana::con_app(|a| a.current_source().cloned()).flatten()
 }
+

@@ -6,6 +6,7 @@ mod color;
 mod escalar;
 pub mod exif;
 mod foto;
+pub mod image_source;
 #[cfg(fuzzing)]
 pub mod fuzz;
 mod galeria;
@@ -18,6 +19,7 @@ mod permiso;
 #[cfg(all(windows, target_env = "gnu"))]
 mod pila;
 mod vista;
+pub mod zip_source;
 
 pub use animacion::{Animacion, Cambio, Cuadro};
 pub use cargador::{Cargador, Resultado};
@@ -27,7 +29,10 @@ pub use foto::{
     AlphaBackground, AlphaMode, DelSistema, Error, Etapas, Formato, Foto, abrir,
     compose_checkerboard, nucleos, usar_sistema,
 };
-pub use galeria::{EXTENSIONES, Galeria, SortColumn, SortCriterion, SortMode, SortSpec};
+pub use image_source::ImageSource;
+pub use galeria::{
+    ArchiveScope, EXTENSIONES, Galeria, SortColumn, SortCriterion, SortMode, SortSpec,
+};
 pub use jpeg::Factores;
 pub use orientacion::Orientacion;
 pub use permiso::{Parte, Paso, Permiso, reservar, validar_dimensiones};
@@ -69,3 +74,5 @@ mod pruebas {
         assert_eq!(encajar(10, 10, 0, 0), (1, 1));
     }
 }
+
+

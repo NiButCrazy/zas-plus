@@ -16,6 +16,7 @@ pub enum Accion {
     Girar,
     Repetir,
     LoopGallery,
+    ZipScope,
     SortMode(SortMode),
     SortReverse,
     InfoPanel,
@@ -38,6 +39,10 @@ pub struct Estado {
     pub repite: Option<bool>,
     /// 当前会话是否循环查看图片列表。
     pub loop_gallery: bool,
+    /// 当前图片是否来自 ZIP 压缩包。
+    pub is_zip: bool,
+    /// 压缩包图库是否处于整包浏览范围。
+    pub zip_whole_archive: bool,
     /// 当前会话使用的图片排序方式。
     pub sort_mode: SortMode,
     /// 当前会话是否倒序显示图片列表。
@@ -106,6 +111,14 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     }
     if e.hay_foto {
         renglon(menu, t.loop_gallery, e.loop_gallery, Accion::LoopGallery)?;
+        if e.is_zip {
+            renglon(
+                menu,
+                t.zip_whole_archive,
+                e.zip_whole_archive,
+                Accion::ZipScope,
+            )?;
+        }
         let s = submenu(t.sort_mode)?;
         for (label, mode) in [
             (t.sort_default, SortMode::Default),
@@ -148,3 +161,4 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     let version = format!("Zas {} · {}", env!("CARGO_PKG_VERSION"), t.ver_si_hay_nueva);
     renglon(menu, &version, false, Accion::VerSiHayNueva)
 }
+

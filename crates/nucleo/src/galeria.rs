@@ -1,6 +1,5 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use windows::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
@@ -9,7 +8,16 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::PCWSTR;
 
+use crate::image_source::ImageSource;
 use crate::shell_props::{ShellNeeds, ShellPropertyReader, ShellSortValues};
+
+/// ZIP 图库的浏览范围：默认当前图片所在包内目录，也可临时切到整个压缩包。
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum ArchiveScope {
+    #[default]
+    Folder,
+    Archive,
+}
 
 pub const EXTENSIONES: [&str; 13] = [
     "jpg", "jpeg", "jpe", "jfif", "png", "webp", "gif", "bmp", "heic", "heif", "hif", "avif", "svg",
@@ -87,16 +95,27 @@ impl Default for SortSpec {
 /// Las imágenes de una carpeta, en el orden en que las muestra el Explorador por nombre.
 #[derive(Clone)]
 pub struct Galeria {
-    rutas: Vec<PathBuf>,
+    rutas: Vec<ImageSource>,
     actual: usize,
     /// 目录枚举或上一次兜底取得的基础元数据；切换排序时优先复用，避免重复读盘。
-    metas: HashMap<PathBuf, CachedMeta>,
+    metas: HashMap<ImageSource, CachedMeta>,
+    /// ZIP 来源时记录压缩包路径和当前浏览范围。
+    archivo: Option<(PathBuf, ArchiveScope)>,
 }
 
 impl Galeria {
     /// Solo la foto abierta, hasta que se termine de leer la carpeta.
-    pub fn de_una(ruta: PathBuf) -> Self {
-        Self { rutas: vec![ruta], actual: 0, metas: HashMap::new() }
+    pub fn de_una(ruta: impl Into<ImageSource>) -> Self {
+        Self::with_zip_scope(ruta, ArchiveScope::Folder)
+    }
+
+    /// 以指定 ZIP 浏览范围创建只含当前图片的占位图库。
+    pub fn with_zip_scope(ruta: impl Into<ImageSource>, scope: ArchiveScope) -> Self {
+        let source = ruta.into();
+        let archivo = source
+            .zip_parts()
+            .map(|(a, _)| (a.to_path_buf(), scope));
+        Self { rutas: vec![source], actual: 0, metas: HashMap::new(), archivo }
     }
 
     /// Lee la carpeta de `ruta` con el orden predeterminado. Si no se puede, queda la foto sola.
@@ -106,6 +125,7 @@ impl Galeria {
 
     /// 按指定排序条件读取文件夹，并保持当前打开的图片为选中项。
     pub fn from_folder_with_sort(ruta: &Path, sort_spec: &SortSpec) -> Self {
+        let fuente_actual = ImageSource::File(ruta.to_path_buf());
         let needs = SortNeeds::for_spec(sort_spec);
         let shell_reader = needs.shell.any().then(ShellPropertyReader::new);
         let mut metas = HashMap::new();
@@ -121,61 +141,168 @@ impl Galeria {
                 // 不会再次打开文件，省掉每张图一次 CreateFileW / GetFileInformationByHandle。
                 let mut cached = CachedMeta::from_metadata(dir_entry.metadata().ok());
                 Entry::prepare_cached(&path, &mut cached, needs, shell_reader.as_ref());
-                let entry = Entry::from_cached(path.clone(), &cached, needs, &mut type_cache);
-                metas.insert(path, cached);
+                let source = ImageSource::File(path.clone());
+                let entry = Entry::from_cached(
+                    source.clone(),
+                    &cached,
+                    needs,
+                    &mut type_cache,
+                );
+                metas.insert(source, cached);
                 entries.push(entry);
             }
         }
         // El archivo abierto entra siempre, aunque tenga una extensión rara.
-        if !entries.iter().any(|e| e.path == ruta) {
+        if !entries.iter().any(|e| e.path == fuente_actual) {
             let mut cached = CachedMeta::from_path(ruta);
             Entry::prepare_cached(ruta, &mut cached, needs, shell_reader.as_ref());
-            let entry = Entry::from_cached(ruta.to_path_buf(), &cached, needs, &mut type_cache);
-            metas.insert(ruta.to_path_buf(), cached);
+            let entry = Entry::from_cached(
+                fuente_actual.clone(),
+                &cached,
+                needs,
+                &mut type_cache,
+            );
+            metas.insert(fuente_actual.clone(), cached);
             entries.push(entry);
         }
         sort_entries(&mut entries, sort_spec);
-        let rutas: Vec<PathBuf> = entries.into_iter().map(|e| e.path).collect();
-        let actual = rutas.iter().position(|p| p == ruta).unwrap_or(0);
-        Self { rutas, actual, metas }
+        let rutas: Vec<ImageSource> = entries.into_iter().map(|e| e.path).collect();
+        let actual = rutas.iter().position(|p| p == &fuente_actual).unwrap_or(0);
+        Self { rutas, actual, metas, archivo: None }
+    }
+
+    /// 从 ZIP 压缩包构建图库；中央目录解析结果会缓存复用。
+    pub fn from_zip_with_sort(
+        archivo: &Path,
+        entrada: &str,
+        scope: ArchiveScope,
+        sort_spec: &SortSpec,
+    ) -> Self {
+        let canonica = crate::zip_source::list_images(archivo)
+            .ok()
+            .and_then(|lista| {
+                lista
+                    .iter()
+                    .find(|item| item.name.eq_ignore_ascii_case(entrada))
+                    .map(|item| item.name.clone())
+            })
+            .unwrap_or_else(|| entrada.to_string());
+        let actual = ImageSource::from_zip(archivo.to_path_buf(), canonica.clone());
+        let directorio = directorio_entrada(&canonica);
+        let mut metas = HashMap::new();
+        let mut type_cache = TypeNameCache::default();
+        let mut entries: Vec<Entry> = Vec::new();
+        if let Ok(lista) = crate::zip_source::list_images(archivo) {
+            for item in lista.iter() {
+                if scope == ArchiveScope::Folder
+                    && directorio_entrada(&item.name) != directorio
+                {
+                    continue;
+                }
+                let source = ImageSource::from_zip(archivo.to_path_buf(), item.name.clone());
+                let cached = CachedMeta {
+                    size: item.size,
+                    modified: item.modified,
+                    created: item.modified,
+                    item_date: Some(item.modified),
+                    shell: ShellSortValues::default(),
+                };
+                let entry = Entry::from_cached(source.clone(), &cached, SortNeeds::default(), &mut type_cache);
+                metas.insert(source, cached);
+                entries.push(entry);
+            }
+        }
+        if !entries.iter().any(|e| e.path == actual) {
+            let mut cached = CachedMeta::default();
+            if let Some((size, modified)) = crate::zip_source::entry_metadata(archivo, &canonica) {
+                cached = CachedMeta {
+                    size,
+                    modified,
+                    created: modified,
+                    item_date: Some(modified),
+                    shell: ShellSortValues::default(),
+                };
+            }
+            let entry = Entry::from_cached(actual.clone(), &cached, SortNeeds::default(), &mut type_cache);
+            metas.insert(actual.clone(), cached);
+            entries.push(entry);
+        }
+        // ZIP 没有资源管理器 Shell 属性；Explorer 模式在业务层已回退为默认名称排序。
+        sort_entries(&mut entries, sort_spec);
+        let rutas: Vec<ImageSource> = entries.into_iter().map(|e| e.path).collect();
+        let actual = rutas.iter().position(|p| p == &actual).unwrap_or(0);
+        Self {
+            rutas,
+            actual,
+            metas,
+            archivo: Some((archivo.to_path_buf(), scope)),
+        }
+    }
+
+    pub fn is_zip(&self) -> bool {
+        self.archivo.is_some()
+    }
+
+    pub fn zip_scope(&self) -> Option<ArchiveScope> {
+        self.archivo.as_ref().map(|(_, scope)| *scope)
+    }
+
+    pub fn current_source(&self) -> &ImageSource {
+        &self.rutas[self.actual]
+    }
+
+    /// 当前图库按排序后的全部来源。
+    pub fn sources(&self) -> &[ImageSource] {
+        &self.rutas
     }
 
     /// 仅对当前图库重新排序，不重新枚举目录，并保留当前图片。
     pub fn reorder(&mut self, sort_spec: &SortSpec) {
-        let needs = SortNeeds::for_spec(sort_spec);
-        let shell_reader = needs.shell.any().then(ShellPropertyReader::new);
+        let is_zip = self.archivo.is_some();
+        let needs = if is_zip { SortNeeds::default() } else { SortNeeds::for_spec(sort_spec) };
+        let shell_reader = (!is_zip && needs.shell.any()).then(ShellPropertyReader::new);
         let mut type_cache = TypeNameCache::default();
-        let actual_path = self.actual().to_path_buf();
+        let current_source = self.current_source().clone();
         let rutas = std::mem::take(&mut self.rutas);
         let mut entries: Vec<Entry> = Vec::with_capacity(rutas.len());
-        for path in rutas {
-            if !self.metas.contains_key(&path) {
-                let mut cached = CachedMeta::from_path(&path);
-                Entry::prepare_cached(&path, &mut cached, needs, shell_reader.as_ref());
-                self.metas.insert(path.clone(), cached);
-            } else if needs.shell.any() {
-                let cached = self.metas.get_mut(&path).expect("meta recién comprobada");
-                Entry::prepare_cached(&path, cached, needs, shell_reader.as_ref());
+        for source in rutas {
+            if let ImageSource::File(path) = &source {
+                if !self.metas.contains_key(&source) {
+                    let mut cached = CachedMeta::from_path(path);
+                    Entry::prepare_cached(path, &mut cached, needs, shell_reader.as_ref());
+                    self.metas.insert(source.clone(), cached);
+                } else if needs.shell.any() {
+                    let cached = self.metas.get_mut(&source).expect("meta recién comprobada");
+                    Entry::prepare_cached(path, cached, needs, shell_reader.as_ref());
+                }
+            } else if !self.metas.contains_key(&source) {
+                let cached = CachedMeta::default();
+                self.metas.insert(source.clone(), cached);
             }
-            let cached = &self.metas[&path];
-            entries.push(Entry::from_cached(path.clone(), cached, needs, &mut type_cache));
+            let cached = &self.metas[&source];
+            entries.push(Entry::from_cached(source.clone(), cached, needs, &mut type_cache));
         }
         sort_entries(&mut entries, sort_spec);
         self.rutas = entries.into_iter().map(|e| e.path).collect();
-        self.actual = self.rutas.iter().position(|p| p == &actual_path).unwrap_or(0);
+        self.actual = self.rutas.iter().position(|p| p == &current_source).unwrap_or(0);
     }
 
-    pub fn actual(&self) -> &Path {
+    pub fn actual(&self) -> &ImageSource {
         &self.rutas[self.actual]
     }
 
-    /// 按路径选中当前图片；路径不在图库中时返回 `false` 并保持原选中项。
-    pub fn select_path(&mut self, path: &Path) -> bool {
-        let Some(index) = self.rutas.iter().position(|p| p == path) else {
+    /// 按来源选中当前图片；不在图库中时返回 `false` 并保持原选中项。
+    pub fn select_source(&mut self, source: &ImageSource) -> bool {
+        let Some(index) = self.rutas.iter().position(|p| p == source) else {
             return false;
         };
         self.actual = index;
         true
+    }
+
+    /// 兼容旧调用：按磁盘路径选中。
+    pub fn select_path(&mut self, path: &Path) -> bool {
+        self.select_source(&ImageSource::File(path.to_path_buf()))
     }
 
     /// Posición para mostrar, desde 1, y total.
@@ -215,8 +342,8 @@ impl Galeria {
     }
 
     /// La actual y sus vecinas, por orden de urgencia según hacia dónde se viene avanzando.
-    pub fn cercanas(&self, hacia: isize) -> Vec<PathBuf> {
-        let mut lista: Vec<PathBuf> = Vec::new();
+    pub fn cercanas(&self, hacia: isize) -> Vec<ImageSource> {
+        let mut lista: Vec<ImageSource> = Vec::new();
         for pasos in [0, hacia, 2 * hacia, -hacia] {
             let p = &self.rutas[self.a_distancia(pasos)];
             if !lista.contains(p) {
@@ -228,7 +355,7 @@ impl Galeria {
 
     /// 按浏览方向返回最多三张预加载目标：前方两张、后方一张。
     /// 是否绕回由 `wrap` 决定，方向为 0 时按向前处理。
-    pub fn preload_order(&self, direction: isize, wrap: bool) -> Vec<PathBuf> {
+    pub fn preload_order(&self, direction: isize, wrap: bool) -> Vec<ImageSource> {
         let direction = if direction < 0 { -1 } else { 1 };
         let mut list = Vec::new();
         for steps in [direction, 2 * direction, -direction] {
@@ -250,7 +377,7 @@ impl Galeria {
 
 /// 排序时使用的条目信息，避免每次比较都访问文件系统或 EXIF。
 struct Entry {
-    path: PathBuf,
+    path: ImageSource,
     /// 以 0 结尾的 UTF-16 文件名，供 StrCmpLogicalW 直接比较。
     name: Vec<u16>,
     /// 以 0 结尾的 UTF-16 文件类型显示名（SHGetFileInfoW 返回的本地化名称）。
@@ -294,7 +421,7 @@ impl SortNeeds {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 struct CachedMeta {
     size: u64,
     modified: Option<SystemTime>,
@@ -366,12 +493,12 @@ impl Entry {
     }
 
     fn from_cached(
-        path: PathBuf,
+        path: ImageSource,
         cached: &CachedMeta,
         needs: SortNeeds,
         type_cache: &mut TypeNameCache,
     ) -> Self {
-        let type_name = if needs.type_name { type_cache.get(&path) } else { vec![0] };
+        let type_name = if needs.type_name { type_cache.get(&path.file_name()) } else { vec![0] };
         Self {
             name: wide_file_name(&path),
             path,
@@ -388,12 +515,22 @@ impl Entry {
     }
 }
 
-fn wide_file_name(path: &Path) -> Vec<u16> {
-    path.file_name()
-        .unwrap_or_default()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
+fn wide_file_name(source: &ImageSource) -> Vec<u16> {
+    let nombre = source.file_name();
+    // 排序默认按包内完整相对路径自然比较（单目录内等价于按文件名）。
+    let texto = match source {
+        ImageSource::File(_) => nombre,
+        ImageSource::Zip { entry, .. } => entry.clone(),
+    };
+    texto.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// 包内目录：条目所在父目录，根目录为空字符串。
+fn directorio_entrada(entrada: &str) -> &str {
+    match entrada.rfind('/') {
+        Some(i) => &entrada[..i],
+        None => "",
+    }
 }
 
 fn earliest(a: Option<SystemTime>, b: Option<SystemTime>) -> Option<SystemTime> {
@@ -412,8 +549,8 @@ struct TypeNameCache {
 }
 
 impl TypeNameCache {
-    fn get(&mut self, path: &Path) -> Vec<u16> {
-        let extension = path
+    fn get(&mut self, nombre: &str) -> Vec<u16> {
+        let extension = Path::new(nombre)
             .extension()
             .and_then(|e| e.to_str())
             .unwrap_or("")
@@ -527,23 +664,23 @@ mod pruebas {
         }
         let mut g = Galeria::de_carpeta(&dir.join("foto10.jpg"));
         let nombres: Vec<_> =
-            g.rutas.iter().map(|p| p.file_name().unwrap().to_str().unwrap()).collect();
+            g.rutas.iter().map(|p| p.file_name()).collect();
         assert_eq!(nombres, ["b.webp", "foto1.png", "foto002.gif", "Foto2.JPG", "foto10.jpg"]);
         assert_eq!(g.posicion(), (5, 5));
         assert!(g.mover(1));
-        assert_eq!(g.actual(), dir.join("b.webp"));
+        assert_eq!(g.actual().cache_key(), dir.join("b.webp"));
         assert!(g.mover(-1));
         assert_eq!(g.posicion(), (5, 5));
         assert_eq!(g.cercanas(1).len(), 4);
-        assert_eq!(g.preload_order(1, false), vec![dir.join("Foto2.JPG")]);
+        assert_eq!(g.preload_order(1, false).iter().map(|f| f.cache_key()).collect::<Vec<_>>(), vec![dir.join("Foto2.JPG")]);
         assert_eq!(g.preload_order(1, true).len(), 3);
         assert!(g.ir_al_extremo(false) && !g.ir_al_extremo(false));
         assert_eq!(
-            g.preload_order(1, true),
+            g.preload_order(1, true).iter().map(|f| f.cache_key()).collect::<Vec<_>>(),
             vec![dir.join("foto1.png"), dir.join("foto002.gif"), dir.join("foto10.jpg")]
         );
         assert_eq!(
-            g.preload_order(-1, true),
+            g.preload_order(-1, true).iter().map(|f| f.cache_key()).collect::<Vec<_>>(),
             vec![dir.join("foto10.jpg"), dir.join("Foto2.JPG"), dir.join("foto1.png")]
         );
         std::fs::remove_dir_all(dir).unwrap();
@@ -570,10 +707,10 @@ mod pruebas {
         assert!(g.can_move(-1, true));
         assert!(!g.move_by(-1, false));
         assert!(g.move_by(1, false));
-        assert_eq!(g.actual(), dir.join("b.png"));
+        assert_eq!(g.actual().cache_key(), dir.join("b.png"));
         assert!(!g.move_by(1, false));
         assert!(g.move_by(1, true));
-        assert_eq!(g.actual(), dir.join("a.png"));
+        assert_eq!(g.actual().cache_key(), dir.join("a.png"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -588,7 +725,7 @@ mod pruebas {
         let nombres = |g: &Galeria| -> Vec<String> {
             g.rutas
                 .iter()
-                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .map(|p| p.file_name())
                 .collect()
         };
 
@@ -597,11 +734,11 @@ mod pruebas {
             &SortSpec::for_mode(SortMode::Size, false),
         );
         assert_eq!(nombres(&g), ["b.png", "c.png", "a.png"]);
-        assert_eq!(g.actual(), dir.join("a.png"));
+        assert_eq!(g.actual().cache_key(), dir.join("a.png"));
 
         g.reorder(&SortSpec::for_mode(SortMode::Size, true));
         assert_eq!(nombres(&g), ["a.png", "c.png", "b.png"]);
-        assert_eq!(g.actual(), dir.join("a.png"));
+        assert_eq!(g.actual().cache_key(), dir.join("a.png"));
 
         // Explorer 模式没有可用列时回退默认名称升序，倒序仍然只反转最终结果。
         let g = Galeria::from_folder_with_sort(
@@ -641,7 +778,7 @@ mod pruebas {
         let nombres = |g: &Galeria| -> Vec<String> {
             g.rutas
                 .iter()
-                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .map(|p| p.file_name())
                 .collect()
         };
         assert_eq!(nombres(&g), ["b.png", "a.png"]);
@@ -685,7 +822,7 @@ mod pruebas {
                      date_taken: Option<SystemTime>,
                      dimensions: Option<&str>,
                      rating: Option<u32>| Entry {
-            path: PathBuf::from(name),
+            path: ImageSource::from(PathBuf::from(name)),
             name: wide_null(name),
             type_name: vec![0],
             size: 0,
@@ -700,7 +837,7 @@ mod pruebas {
         let names = |entries: &[Entry]| -> Vec<String> {
             entries
                 .iter()
-                .map(|e| e.path.file_name().unwrap().to_string_lossy().into_owned())
+                .map(|e| e.path.file_name())
                 .collect()
         };
         let sort_by = |column: SortColumn, descending: bool| -> Vec<Entry> {
@@ -755,3 +892,7 @@ mod pruebas {
         assert_eq!(registradas, leidas);
     }
 }
+
+
+
+

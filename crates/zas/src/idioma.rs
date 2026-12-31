@@ -1,7 +1,6 @@
 //! Todos los textos que ve la gente, en cada idioma disponible.
 
 use crate::preferencias;
-use std::path::Path;
 use std::sync::atomic::{AtomicU8, Ordering};
 use windows::Win32::Globalization::GetUserDefaultUILanguage;
 use zas_nucleo::{Error, Formato};
@@ -64,6 +63,7 @@ pub struct Textos {
     pub girar: &'static str,
     pub repetir: &'static str,
     pub loop_gallery: &'static str,
+    pub zip_whole_archive: &'static str,
     pub sort_mode: &'static str,
     pub sort_default: &'static str,
     pub sort_size: &'static str,
@@ -143,6 +143,7 @@ static ESPANOL: Textos = Textos {
     girar: "Girar\tR",
     repetir: "Repetir la animación",
     loop_gallery: "Recorrer las imágenes en bucle",
+    zip_whole_archive: "Recorrer todo el archivo comprimido",
     sort_mode: "Ordenar por",
     sort_default: "Predeterminado (nombre)",
     sort_size: "Tamaño",
@@ -229,6 +230,7 @@ static INGLES: Textos = Textos {
     girar: "Rotate\tR",
     repetir: "Repeat the animation",
     loop_gallery: "Loop through the image list",
+    zip_whole_archive: "Browse the whole archive",
     sort_mode: "Sort by",
     sort_default: "Default (name)",
     sort_size: "Size",
@@ -315,6 +317,7 @@ static ZHCN: Textos = Textos {
     girar: "旋转\tR",
     repetir: "重复播放动画",
     loop_gallery: "循环查看图片列表",
+    zip_whole_archive: "整包浏览",
     sort_mode: "排序方式",
     sort_default: "默认（名称）",
     sort_size: "文件大小",
@@ -477,9 +480,9 @@ pub fn porcentaje(fraccion: f64) -> String {
     format!("{:.0}{}", fraccion * 100.0, textos().por_ciento)
 }
 
-pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
+pub fn no_se_pudo_abrir(ruta: &zas_nucleo::ImageSource, e: &Error) -> String {
     let t = textos();
-    let nombre = ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy();
+    let nombre = ruta.file_name();
     let motivo = match e {
         Error::NoEsta => t.no_esta.into(),
         Error::SinPermiso => t.sin_permiso.into(),
@@ -493,3 +496,6 @@ pub fn no_se_pudo_abrir(ruta: &Path, e: &Error) -> String {
     };
     format!("{} {nombre}: {motivo}", t.no_se_pudo_abrir)
 }
+
+
+

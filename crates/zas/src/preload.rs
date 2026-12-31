@@ -45,11 +45,12 @@ pub fn run(
             continue;
         }
         let Some(gpu) = gpu.as_deref_mut() else { return false };
-        if gpu.has_cached_texture(&path, &foto) {
+        let clave = path.cache_key();
+        if gpu.has_cached_texture(&clave, &foto) {
             continue;
         }
         if let Ok(textura) = gpu.subir(&foto.mapa) {
-            gpu.store_cached_texture(path, foto, textura);
+            gpu.store_cached_texture(clave, foto, textura);
             uploaded = true;
             break;
         }

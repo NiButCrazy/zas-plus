@@ -2,7 +2,8 @@
 
 use crate::color::Perfil;
 use crate::foto::{AlphaBackground, Animado, PILA_LARGA};
-use crate::foto::{a_mapa, a_salvo, apoyar_con_fondo, leer, limites};
+use crate::foto::{a_mapa, a_salvo, apoyar_con_fondo, read_source, limites};
+use crate::image_source::ImageSource;
 use crate::{Error, Mapa, nucleos, validar_dimensiones};
 use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
 use image::error::{LimitError, LimitErrorKind};
@@ -122,12 +123,22 @@ impl Animacion {
         repetir: Option<bool>,
         avisar: impl Fn() + Send + 'static,
     ) -> Self {
+        Self::new_image_with_background(ImageSource::File(ruta), background, repetir, avisar)
+    }
+
+    /// 从普通文件或 ZIP 条目播放动画。
+    pub fn new_image_with_background(
+        source: ImageSource,
+        background: AlphaBackground,
+        repetir: Option<bool>,
+        avisar: impl Fn() + Send + 'static,
+    ) -> Self {
         let c = Arc::new(Compartido::default());
         c.estado().pedido = repetir;
         let suyo = c.clone();
         // La pila larga es para los SVG, que se leen de adentro hacia afuera.
         let hilo = std::thread::Builder::new().stack_size(PILA_LARGA);
-        _ = hilo.spawn(move || _ = a_salvo(|| reproducir(&suyo, ruta, background, avisar)));
+        _ = hilo.spawn(move || _ = a_salvo(|| reproducir(&suyo, source, background, avisar)));
         Self(c)
     }
 
@@ -251,11 +262,11 @@ fn duracion(c: &Frame) -> Duration {
 
 fn reproducir(
     c: &Compartido,
-    ruta: PathBuf,
+    source: ImageSource,
     background: AlphaBackground,
     avisar: impl Fn(),
 ) -> Result<(), Error> {
-    let datos = leer(&ruta, &|_| !c.estado().parar)?;
+    let datos = read_source(&source, &|_| !c.estado().parar)?;
     if let Ok(texto) = std::str::from_utf8(&datos)
         && let Some(a) = Animado::leer(texto, background, &c.cancelar)
     {
@@ -508,7 +519,7 @@ mod pruebas {
         let ruta = poner("detenida.gif", &gif(&[ROJO, VERDE], 40));
         let c = Compartido::default();
         c.estado().parar = true;
-        let r = reproducir(&c, ruta.clone(), AlphaBackground::solid([0; 3]), || {
+        let r = reproducir(&c, ruta.clone().into(), AlphaBackground::solid([0; 3]), || {
             panic!("no debe avisar")
         });
         std::fs::remove_file(ruta).unwrap();
@@ -788,3 +799,5 @@ mod pruebas {
         assert_eq!(unos, [0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7, 0]);
     }
 }
+
+

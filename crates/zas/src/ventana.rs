@@ -10,7 +10,7 @@ use crate::preferencias::{self, AlAbrir, Aspecto, Lugar};
 use crate::tiempos::marcar;
 use crate::{apertura, dinamico, gdi, single_instance};
 use std::cell::{Cell, RefCell};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -23,7 +23,7 @@ use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
-use zas_nucleo::{AlphaBackground, AlphaMode, Cargador};
+use zas_nucleo::{AlphaBackground, AlphaMode, ArchiveScope, Cargador, ImageSource, zip_source};
 
 pub const T_ESPERA: usize = 1;
 pub const T_ROTULO: usize = 2;
@@ -59,7 +59,7 @@ thread_local! {
     /// 是否已经为当前窗口注册了鼠标离开跟踪。
     static TRACKING_MOUSE: Cell<bool> = const { Cell::new(false) };
     /// App 尚未建立或暂时被借用时收到的单实例打开请求，等可以安全处理时再执行。
-    static PENDING_OPEN: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+    static PENDING_OPEN: RefCell<Option<(ImageSource, ArchiveScope)>> = const { RefCell::new(None) };
     static PENDING_FOCUS: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -137,8 +137,11 @@ pub fn ejecutar() {
         match single_instance::acquire() {
             Ok(Some(guard)) => Some(guard),
             Ok(None) => {
-                let forwarded =
-                    single_instance::forward(opciones.foto.as_deref(), Duration::from_secs(3));
+                let forwarded = single_instance::forward(
+                    opciones.foto.as_ref(),
+                    opciones.archive_scope,
+                    Duration::from_secs(3),
+                );
                 if forwarded {
                     return;
                 }
@@ -220,6 +223,7 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     let (mut efecto, mut medicion) = (None, false);
     let mut ruta_config = None;
     let mut sin_config = false;
+    let mut posicionales: Vec<PathBuf> = Vec::new();
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
         match a.to_str() {
@@ -238,9 +242,13 @@ fn leer_opciones(cursor: POINT) -> Opciones {
             Some("--tiempos") => o.tiempos = args.next().map(PathBuf::from),
             Some("--config") => ruta_config = args.next().map(PathBuf::from),
             Some("--no-config") => sin_config = true,
-            // Absoluta, para poder leer su carpeta y compararla con lo que haya adentro.
-            _ => o.foto = std::path::absolute(&a).ok().or(Some(a.into())),
+            // 位置参数先收集，循环结束后再按“普通图片 / ZIP 路径 + 包内路径”解析。
+            _ => posicionales.push(a.into()),
         }
+    }
+    if let Some((foto, archive_scope)) = zas_nucleo::zip_source::source_from_args(&posicionales) {
+        o.foto = Some(foto);
+        o.archive_scope = archive_scope;
     }
     if medicion {
         preferencias::iniciar(None, true);
@@ -713,16 +721,22 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DROPFILES => {
             if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
-                abrir_y_aplicar(hwnd, ruta);
+                let source = zip_source::source_from_path(&ruta);
+                let scope = if source.is_zip() {
+                    ArchiveScope::Archive
+                } else {
+                    ArchiveScope::Folder
+                };
+                abrir_y_aplicar(hwnd, source, scope);
                 unsafe { _ = SetForegroundWindow(hwnd) };
             }
             Some(())
         }
         WM_COPYDATA => {
             let accepted = match single_instance::parse_request(lp) {
-                Some(single_instance::OpenRequest::Open(ruta)) => {
-                    if abrir_y_aplicar(hwnd, ruta.clone()).is_none() {
-                        PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
+                Some(single_instance::OpenRequest::Open { source, archive_scope }) => {
+                    if abrir_y_aplicar(hwnd, source.clone(), archive_scope).is_none() {
+                        PENDING_OPEN.with_borrow_mut(|p| *p = Some((source, archive_scope)));
                         PENDING_FOCUS.set(true);
                         unsafe { _ = PostMessageW(Some(hwnd), WM_MENSAJE, WPARAM(0), LPARAM(0)) };
                     } else {
@@ -785,7 +799,7 @@ fn tecla(hwnd: HWND, vk: VIRTUAL_KEY, repetida: bool) -> Option<()> {
 /// El diálogo atiende mensajes por su cuenta, así que corre con `App` libre.
 pub(crate) fn elegir(hwnd: HWND) {
     if let Some(ruta) = dinamico::elegir_archivo(hwnd) {
-        abrir_y_aplicar(hwnd, ruta);
+        abrir_y_aplicar(hwnd, ImageSource::File(ruta), ArchiveScope::Folder);
     }
 }
 
@@ -811,8 +825,8 @@ fn aplicar_modo_al_abrir(hwnd: HWND) {
     }
 }
 
-fn abrir_y_aplicar(hwnd: HWND, ruta: PathBuf) -> Option<()> {
-    let abierto = con_app(|a| a.abrir(ruta));
+fn abrir_y_aplicar(hwnd: HWND, ruta: ImageSource, archive_scope: ArchiveScope) -> Option<()> {
+    let abierto = con_app(|a| a.abrir(ruta, archive_scope));
     if abierto.is_some() {
         aplicar_modo_al_abrir(hwnd);
     }
@@ -1179,6 +1193,8 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         info_panel,
         has_config_errors,
         config_errors_visible,
+        is_zip,
+        zip_whole_archive,
     ) = con_app(|a| {
         (
             a.aspecto(),
@@ -1191,10 +1207,14 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
             a.info_visible(),
             a.has_config_errors(),
             a.config_errors_visible(),
+            a.zip_mode().is_some(),
+            a.zip_mode() == Some(true),
         )
     })?;
     let estado = menu::Estado {
         hay_foto,
+        is_zip,
+        zip_whole_archive,
         completa: a_pantalla_completa(hwnd),
         repite,
         loop_gallery,
@@ -1214,6 +1234,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::Girar) => _ = con_app(App::girar),
         Some(Accion::Repetir) => _ = con_app(App::alternar_repeticion),
         Some(Accion::LoopGallery) => _ = con_app(App::toggle_gallery_loop),
+        Some(Accion::ZipScope) => _ = con_app(App::toggle_zip_scope),
         Some(Accion::SortMode(mode)) => _ = con_app(|a| a.set_sort_mode(mode)),
         Some(Accion::SortReverse) => _ = con_app(App::toggle_sort_reverse),
         Some(Accion::InfoPanel) => _ = con_app(App::toggle_info_panel),
@@ -1327,10 +1348,10 @@ fn traer_al_frente(hwnd: HWND) {
 
 /// 处理启动早期暂存的单实例打开请求。
 fn atender_pendiente(hwnd: HWND) {
-    let ruta = PENDING_OPEN.with_borrow_mut(|p| p.take());
-    if let Some(ruta) = ruta {
-        if abrir_y_aplicar(hwnd, ruta.clone()).is_none() {
-            PENDING_OPEN.with_borrow_mut(|p| *p = Some(ruta));
+    let pendiente = PENDING_OPEN.with_borrow_mut(|p| p.take());
+    if let Some((ruta, archive_scope)) = pendiente {
+        if abrir_y_aplicar(hwnd, ruta.clone(), archive_scope).is_none() {
+            PENDING_OPEN.with_borrow_mut(|p| *p = Some((ruta, archive_scope)));
             PENDING_FOCUS.set(true);
             return;
         }
@@ -1359,12 +1380,12 @@ pub fn temporizar(hwnd: HWND, cual: usize, en: Duration) {
     unsafe { SetTimer(Some(hwnd), cual, en.as_millis() as u32, None) };
 }
 
-pub fn titular(hwnd: HWND, ruta: &Path) {
-    let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
+pub fn titular(hwnd: HWND, source: &ImageSource) {
+    let nombre = source.file_name();
     let titulo = if preferencias::show_title_app_name() {
         format!("{nombre} - Zas")
     } else {
-        nombre.into_owned()
+        nombre
     };
     unsafe { _ = SetWindowTextW(hwnd, &HSTRING::from(titulo)) };
 }
@@ -1391,3 +1412,6 @@ pub fn esperar_composicion() {
 pub fn terminar() {
     unsafe { PostQuitMessage(0) };
 }
+
+
+

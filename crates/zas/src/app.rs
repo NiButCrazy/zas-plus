@@ -20,8 +20,8 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, POINT};
 use zas_nucleo::marca::{Pose, opacidad as opacidad_marca, pose};
 use zas_nucleo::{
-    AlphaBackground, AlphaMode, Animacion, Cambio, Cargador, Foto, Galeria, Mapa, Orientacion,
-    Rectangulo, SortMode, Vista, compose_checkerboard, encajar, nucleos,
+    AlphaBackground, AlphaMode, Animacion, ArchiveScope, Cambio, Cargador, Foto, ImageSource, Galeria,
+    Mapa, Orientacion, Rectangulo, SortMode, SortSpec, Vista, compose_checkerboard, encajar, nucleos,
 };
 
 /// A partir de cuándo se avisa que algo tarda. Antes sería solo ruido.
@@ -44,7 +44,9 @@ const ZOOM_DURATION: Duration = Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct Opciones {
-    pub foto: Option<PathBuf>,
+    pub foto: Option<ImageSource>,
+    /// 首次打开 ZIP 时使用的图库范围。
+    pub archive_scope: ArchiveScope,
     /// Abrir la foto en una ventana y no a pantalla completa.
     pub en_ventana: bool,
     pub tiempos: Option<PathBuf>,
@@ -87,7 +89,7 @@ pub enum Mensaje {
 }
 
 struct Mostrada {
-    ruta: PathBuf,
+    ruta: ImageSource,
     /// Cuartos de vuelta que tiene `foto`.
     giro: u8,
     foto: Arc<Foto>,
@@ -135,7 +137,7 @@ pub struct App {
     hacia: isize,
     mostrada: Option<Mostrada>,
     /// La que se está reproduciendo, y de qué archivo es.
-    animacion: Option<(PathBuf, Animacion)>,
+    animacion: Option<(ImageSource, Animacion)>,
     /// El último cuadro que se mostró, sin girar.
     cuadro: Option<Mapa>,
     /// Cuartos de vuelta que se le dieron a la foto actual. Las demás se ven como vienen.
@@ -240,7 +242,7 @@ impl App {
                 !self.opciones.necesita_compositor() && ventana::mostrar_tapada(self.hwnd);
             marcar("tapada");
             adelanto::empezar(self.tapada.then_some((self.hwnd, self.tamano)));
-            self.abrir_ruta(foto);
+            self.abrir_ruta(foto, self.opciones.archive_scope);
             adelanto::estrenar();
         } else {
             adelanto::empezar(None);
@@ -250,7 +252,7 @@ impl App {
     }
 
     /// Pedido explícito desde el diálogo o al soltar un archivo, nunca en el arranque.
-    pub fn abrir(&mut self, ruta: PathBuf) {
+    pub fn abrir(&mut self, ruta: ImageSource, archive_scope: ArchiveScope) {
         if self.galeria.is_some()
             && self.cargador.revalidar(&ruta)
             && let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == ruta)
@@ -262,10 +264,10 @@ impl App {
                 self.animar();
             }
         }
-        self.abrir_ruta(ruta);
+        self.abrir_ruta(ruta, archive_scope);
     }
 
-    fn abrir_ruta(&mut self, ruta: PathBuf) {
+    fn abrir_ruta(&mut self, ruta: ImageSource, archive_scope: ArchiveScope) {
         self.animations.reset();
         self.bienvenida = None;
         self.movimiento_pendiente = 0;
@@ -274,7 +276,7 @@ impl App {
         self.giro = 0;
         // 打开新路径后，之前发出的后台重排结果都失效。
         self.sort_request = self.sort_request.wrapping_add(1);
-        self.galeria = Some(Galeria::de_una(ruta));
+        self.galeria = Some(Galeria::with_zip_scope(ruta, archive_scope));
         self.pedir();
         self.update_buttons(Instant::now());
         // Con la ventana ya abierta no hay primer cuadro que cuidar.
@@ -287,8 +289,8 @@ impl App {
         self.galeria.is_none()
     }
 
-    /// 当前图片的路径；欢迎页还没有图片时返回 `None`。
-    pub fn current_path(&self) -> Option<&Path> {
+    /// 当前图片来源；欢迎页还没有图片时返回 `None`。
+    pub fn current_source(&self) -> Option<&ImageSource> {
         self.galeria.as_ref().map(|g| g.actual())
     }
 
@@ -398,7 +400,7 @@ impl App {
         match resultado {
             Ok(foto) => {
                 let misma = self.mostrada.as_ref().is_some_and(|m| {
-                    m.ruta == ruta && m.giro == self.giro && m.foto.original == foto.original
+                    &m.ruta == ruta && m.giro == self.giro && m.foto.original == foto.original
                 });
                 if misma && self.mostrada.as_ref().is_some_and(|m| Arc::ptr_eq(&m.foto, &foto)) {
                     self.esperando = None;
@@ -406,7 +408,7 @@ impl App {
                     self.completar();
                     return;
                 }
-                let ruta = ruta.to_path_buf();
+                let ruta = ruta.clone();
                 // 新图真正到来时，先记录当前旧图实际显示的纹理与位置，作为淡入底层。
                 let (previous, recycled) = if !misma && self.visible {
                     let vista = self.vista;
@@ -416,14 +418,17 @@ impl App {
                         if let (Some(old), Some(gpu)) = (&mut self.mostrada, &mut self.gpu) {
                             if old.textura.is_none() {
                                 old.textura = gpu
-                                    .take_cached_texture(&old.ruta, &old.foto)
+                                    .take_cached_texture(&old.ruta.cache_key(), &old.foto)
                                     .or_else(|| gpu.subir(&old.foto.mapa).ok());
                             }
                             // 主纹理未旋转且不是动图时，淡出后可直接放回缓存复用。
                             if old.giro == 0 && !old.foto.animada {
                                 if let Some(textura) = old.textura.as_ref() {
-                                    recycled =
-                                        Some((old.ruta.clone(), old.foto.clone(), textura.clone()));
+                                    recycled = Some((
+                                        old.ruta.cache_key(),
+                                        old.foto.clone(),
+                                        textura.clone(),
+                                    ));
                                 }
                             }
                             displayed_layer(old, &vista, window, gpu)
@@ -522,14 +527,11 @@ impl App {
                     return;
                 }
                 // 重排期间用户可能已切换图片，应用结果时保留当前图片。
-                let Some(current) = self
-                    .galeria
-                    .as_ref()
-                    .map(|a| a.actual().to_path_buf())
+                let Some(current) = self.galeria.as_ref().map(|a| a.actual().clone())
                 else {
                     return;
                 };
-                if !g.select_path(&current) {
+                if !g.select_source(&current) {
                     return;
                 }
                 self.galeria = Some(g);
@@ -614,7 +616,12 @@ impl App {
             let repetir = preferencias::repeat_animation().option();
             (
                 ruta.clone(),
-                Animacion::nueva_con_fondo(ruta, self.alpha_background(), repetir, avisar),
+                Animacion::new_image_with_background(
+                    ruta,
+                    self.alpha_background(),
+                    repetir,
+                    avisar,
+                ),
             )
         });
     }
@@ -666,16 +673,60 @@ impl App {
 
     fn leer_carpeta(&self) {
         let Some(g) = &self.galeria else { return };
-        let (ruta, buzon) = (g.actual().to_path_buf(), self.buzon.clone());
+        let actual = g.actual().clone();
+        let zip = actual
+            .zip_parts()
+            .map(|(a, e)| (a.to_path_buf(), e.to_string()));
+        let scope = g.zip_scope().unwrap_or_default();
+        let buzon = self.buzon.clone();
         let (sort_mode, sort_reverse) = (self.sort_mode, self.sort_reverse);
         std::thread::spawn(move || {
-            let folder = ruta.parent().map(Path::to_path_buf).unwrap_or_default();
-            let sort_spec = explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse);
-            buzon.enviar(Mensaje::Carpeta(
-                Galeria::from_folder_with_sort(&ruta, &sort_spec),
-                sort_mode,
-                sort_reverse,
-            ));
+            let galeria = if let Some((archivo, entrada)) = zip {
+                // 压缩包内没有资源管理器属性，Explorer 模式回退为包内路径自然排序。
+                let modo = match sort_mode {
+                    SortMode::Explorer => SortMode::Default,
+                    otro => otro,
+                };
+                let sort_spec = SortSpec::for_mode(modo, sort_reverse);
+                Galeria::from_zip_with_sort(&archivo, &entrada, scope, &sort_spec)
+            } else {
+                let folder = actual
+                    .disk_path()
+                    .parent()
+                    .map(Path::to_path_buf)
+                    .unwrap_or_default();
+                let sort_spec = explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse);
+                Galeria::from_folder_with_sort(actual.disk_path(), &sort_spec)
+            };
+            buzon.enviar(Mensaje::Carpeta(galeria, sort_mode, sort_reverse));
+        });
+    }
+
+    /// 会话内切换压缩包图库范围（当前目录 / 整包），不重新解析或解压当前图片。
+    pub fn toggle_zip_scope(&mut self) {
+        let Some(g) = self.galeria.as_ref() else { return };
+        let Some(scope) = g.zip_scope() else { return };
+        let (archivo, entrada) = g
+            .actual()
+            .zip_parts()
+            .map(|(a, e)| (a.to_path_buf(), e.to_string()))
+            .unwrap_or_else(|| (g.current_source().disk_path().to_path_buf(), String::new()));
+        let nuevo = match scope {
+            ArchiveScope::Folder => ArchiveScope::Archive,
+            ArchiveScope::Archive => ArchiveScope::Folder,
+        };
+        self.sort_request = self.sort_request.wrapping_add(1);
+        let request_sort = self.sort_request;
+        let buzon = self.buzon.clone();
+        let (sort_mode, sort_reverse) = (self.sort_mode, self.sort_reverse);
+        std::thread::spawn(move || {
+            let modo = match sort_mode {
+                SortMode::Explorer => SortMode::Default,
+                otro => otro,
+            };
+            let sort_spec = SortSpec::for_mode(modo, sort_reverse);
+            let g = Galeria::from_zip_with_sort(&archivo, &entrada, nuevo, &sort_spec);
+            buzon.enviar(Mensaje::Reordenada(request_sort, g));
         });
     }
 
@@ -686,7 +737,7 @@ impl App {
         }
         let (Some(m), Some(gpu)) = (&mut self.mostrada, &self.gpu) else { return };
         // Puede seguir a la vista la anterior, mientras carga otra.
-        if self.galeria.as_ref().is_none_or(|g| g.actual() != m.ruta) || m.giro != self.giro {
+        if self.galeria.as_ref().is_none_or(|g| &m.ruta != g.actual()) || m.giro != self.giro {
             return;
         }
         let entera = (m.foto.mapa.ancho, m.foto.mapa.alto) == m.foto.original;
@@ -739,6 +790,12 @@ impl App {
         self.sort_reverse
     }
 
+    /// 当前图库是否来自压缩包；`Some(true)` 表示整包范围。
+    pub fn zip_mode(&self) -> Option<bool> {
+        let g = self.galeria.as_ref()?;
+        g.zip_scope().map(|scope| scope == ArchiveScope::Archive)
+    }
+
     /// 右键菜单临时切换当前会话的排序方式，并立即重排当前图库。
     pub fn set_sort_mode(&mut self, mode: SortMode) {
         if self.sort_mode == mode {
@@ -757,14 +814,28 @@ impl App {
     /// 在后台按当前排序设置重排图库，完成后回主线程应用，避免阻塞界面。
     fn reapply_sort(&mut self) {
         let Some(g) = self.galeria.as_ref() else { return };
-        let folder = g.actual().parent().map(Path::to_path_buf).unwrap_or_default();
+        let folder = g
+            .current_source()
+            .disk_path()
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         self.sort_request = self.sort_request.wrapping_add(1);
         let request = self.sort_request;
         let mut g = g.clone();
         let (sort_mode, sort_reverse) = (self.sort_mode, self.sort_reverse);
         let buzon = self.buzon.clone();
+        let is_zip = g.is_zip();
         std::thread::spawn(move || {
-            let sort_spec = explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse);
+            let sort_spec = if is_zip {
+                let modo = match sort_mode {
+                    SortMode::Explorer => SortMode::Default,
+                    otro => otro,
+                };
+                SortSpec::for_mode(modo, sort_reverse)
+            } else {
+                explorer_sort::build_sort_spec(&folder, sort_mode, sort_reverse)
+            };
             g.reorder(&sort_spec);
             buzon.enviar(Mensaje::Reordenada(request, g));
         });
@@ -819,7 +890,7 @@ impl App {
         if !self.info_panel.is_visible() {
             return;
         }
-        let Some(ruta) = self.galeria.as_ref().map(|g| g.actual().to_path_buf()) else {
+        let Some(ruta) = self.galeria.as_ref().map(|g| g.actual().clone()) else {
             return;
         };
         let (dimensiones, mapa) = match self.mostrada.as_ref().filter(|m| m.ruta == ruta) {
@@ -941,7 +1012,7 @@ impl App {
     fn tras_mover(&mut self, movio: bool) {
         let Some(g) = &self.galeria else { return };
         let (n, total) = g.posicion();
-        self.rotular(format!("{}  ·  {n} / {total}", nombre(g.actual())));
+        self.rotular(format!("{}  ·  {n} / {total}", g.actual().file_name()));
         if movio {
             self.animations.cancel_zoom();
             // 连续切换时直接结束上一轮淡化，以当前目标图片作为下一次淡入的起点。
@@ -961,7 +1032,7 @@ impl App {
         }
         self.giro = (self.giro + 1) % 4;
         self.animations.cancel_transition();
-        if let Some(m) = self.mostrada.as_mut().filter(|m| m.ruta == g.actual()) {
+        if let Some(m) = self.mostrada.as_mut().filter(|m| &m.ruta == g.actual()) {
             // Se gira ya mismo lo que está a la vista; la versión a la medida justa llega enseguida.
             let vueltas = (self.giro + 4 - m.giro) % 4;
             let o = Orientacion::NORMAL.girar(vueltas);
@@ -1565,8 +1636,9 @@ impl App {
         let mut foto = None;
         if let Some(m) = &mut self.mostrada {
             if m.textura.is_none() {
+                let clave = m.ruta.cache_key();
                 m.textura = gpu
-                    .take_cached_texture(&m.ruta, &m.foto)
+                    .take_cached_texture(&clave, &m.foto)
                     .or_else(|| gpu.subir(&m.foto.mapa).ok());
             }
             foto = displayed_layer(m, &vista, window, gpu);
@@ -1737,10 +1809,6 @@ fn subir_girado(gpu: &Gpu, m: &Mapa, giro: u8) -> Option<Textura> {
     gpu.subir(&Orientacion::NORMAL.girar(giro).copiar(m, nucleos())).ok()
 }
 
-fn nombre(ruta: &Path) -> String {
-    ruta.file_name().unwrap_or(ruta.as_os_str()).to_string_lossy().into_owned()
-}
-
 /// 放大显示时的整数目标尺寸；GDI 和 GPU 首帧共用，避免切换时跳动。
 fn scaled_target_size(vista: &Vista) -> Option<(usize, usize)> {
     if vista.escala() <= 1.0 {
@@ -1749,3 +1817,6 @@ fn scaled_target_size(vista: &Vista) -> Option<(usize, usize)> {
     let (_, _, width, height) = vista.rectangulo();
     Some((width.round().max(1.0) as usize, height.round().max(1.0) as usize))
 }
+
+
+

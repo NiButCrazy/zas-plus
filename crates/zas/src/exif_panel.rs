@@ -2,12 +2,11 @@
 
 use crate::idioma::textos;
 use crate::ui::{Border, Color, Point, Rect, Reveal, TextAlign, UiCommand};
-use std::fs;
-use std::path::Path;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 use windows::Win32::Foundation::FILETIME;
 use windows::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
 use windows::Win32::System::Time::FileTimeToSystemTime;
+use zas_nucleo::ImageSource;
 use zas_nucleo::Mapa;
 use zas_nucleo::exif::{self, ExifData};
 
@@ -27,24 +26,20 @@ enum ColorMode {
     GrayAlpha,
 }
 
-/// 根据文件路径、已解码图片尺寸和当前像素数据组装面板内容。
+/// 根据图片图片来源、已解码图片尺寸和当前像素数据组装面板内容。
 pub fn load_content(
-    ruta: &Path,
+    ruta: &ImageSource,
     dimensiones: Option<(usize, usize)>,
     mapa: Option<&Mapa>,
 ) -> InfoContent {
     let t = textos();
     let mut rows = Vec::new();
-    let nombre = ruta
-        .file_name()
-        .unwrap_or(ruta.as_os_str())
-        .to_string_lossy()
-        .into_owned();
+    let nombre = ruta.file_name();
     rows.push((t.info_name.to_string(), nombre));
 
     let formato = ruta
         .extension()
-        .map(|ext| ext.to_string_lossy().to_uppercase())
+        .map(|ext| ext.to_uppercase())
         .filter(|ext| !ext.is_empty())
         .unwrap_or_else(|| "—".to_string());
     rows.push((t.info_format.to_string(), formato));
@@ -54,16 +49,24 @@ pub fn load_content(
         .unwrap_or_else(|| "—".to_string());
     rows.push((t.info_dimensions.to_string(), dimensiones_texto));
 
-    let metadata = fs::metadata(ruta).ok();
-    let tamano = metadata
-        .as_ref()
-        .map(|meta| format_bytes(meta.len()))
+    let (tamano_bytes, modificado_tiempo) = match ruta {
+        ImageSource::File(path) => {
+            let metadata = fs_metadata(path);
+            (
+                metadata.as_ref().map(|meta| meta.len()),
+                metadata.as_ref().and_then(|meta| meta.modified().ok()),
+            )
+        }
+        ImageSource::Zip { archive, entry } => zas_nucleo::zip_source::entry_metadata(archive, entry)
+            .map(|(size, modified)| (Some(size), modified))
+            .unwrap_or((None, None)),
+    };
+    let tamano = tamano_bytes
+        .map(format_bytes)
         .unwrap_or_else(|| "—".to_string());
     rows.push((t.info_size.to_string(), tamano));
 
-    let modificado = metadata
-        .as_ref()
-        .and_then(|meta| meta.modified().ok())
+    let modificado = modificado_tiempo
         .and_then(format_modified)
         .unwrap_or_else(|| "—".to_string());
     rows.push((t.info_modified.to_string(), modificado));
@@ -88,7 +91,7 @@ pub fn load_content(
         iso,
         focal_length,
         exposure_bias,
-    }) = exif::leer(ruta)
+    }) = exif::read_source(ruta)
     {
         let mut agregar = |etiqueta: &str, valor: Option<String>| {
             if let Some(valor) = valor.filter(|v| !v.trim().is_empty()) {
@@ -106,6 +109,10 @@ pub fn load_content(
     }
 
     InfoContent { rows }
+}
+
+fn fs_metadata(ruta: &std::path::Path) -> Option<std::fs::Metadata> {
+    std::fs::metadata(ruta).ok()
 }
 
 fn format_bytes(bytes: u64) -> String {
@@ -347,15 +354,15 @@ mod pruebas {
     #[test]
     fn lee_datos_basicos_y_modo_de_color() {
         let ruta = std::env::temp_dir().join(format!("zas-panel-{}.png", std::process::id()));
-        fs::write(&ruta, b"sin exif").unwrap();
+        std::fs::write(&ruta, b"sin exif").unwrap();
         let rgb = Mapa { ancho: 2, alto: 1, bgrx: vec![10, 20, 30, 255, 40, 50, 60, 255] };
-        let contenido = load_content(&ruta, Some((1920, 1080)), Some(&rgb));
+        let contenido = load_content(&ImageSource::from(ruta.as_path()), Some((1920, 1080)), Some(&rgb));
         assert_eq!(contenido.rows[0].1, ruta.file_name().unwrap().to_string_lossy());
         assert_eq!(contenido.rows[1].1, "PNG");
         assert_eq!(contenido.rows[2].1, "1920 × 1080");
         assert_eq!(contenido.rows[4].0, textos().info_modified);
         assert_eq!(contenido.rows[5].1, textos().info_color_rgb);
-        let _ = fs::remove_file(ruta);
+        let _ = std::fs::remove_file(ruta);
     }
 
     #[test]
@@ -367,3 +374,4 @@ mod pruebas {
         assert_eq!(detect_color_mode(&mapa(vec![1, 2, 3, 128, 4, 5, 6, 255])), ColorMode::Rgba);
     }
 }
+

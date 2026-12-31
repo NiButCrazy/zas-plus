@@ -142,6 +142,60 @@ pub fn abrir(
     abrir_con(ruta, destino, fondo, 0, hilos, &siempre)
 }
 
+/// 从普通文件或 ZIP 条目读取图片。
+pub fn open_source_with_background(
+    source: &crate::ImageSource,
+    destino: (usize, usize),
+    background: AlphaBackground,
+    giro: u8,
+    hilos: usize,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    preparar_fuente(source, destino, (background, giro), true, hilos, permiso)
+}
+
+/// 使用指定透明背景模式打开来源的原尺寸图片。
+pub fn open_source_full_with_background(
+    source: &crate::ImageSource,
+    max_lado: usize,
+    background: AlphaBackground,
+    giro: u8,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    preparar_fuente(source, (max_lado, max_lado), (background, giro), false, nucleos(), permiso)
+}
+
+fn preparar_fuente(
+    source: &crate::ImageSource,
+    destino: (usize, usize),
+    (background, giro): (AlphaBackground, u8),
+    a_pantalla: bool,
+    hilos: usize,
+    permiso: Permiso,
+) -> Result<Foto, Error> {
+    let t = Instant::now();
+    read_source(source, permiso)
+        .and_then(|datos| {
+            let leer = t.elapsed();
+            let mut foto = a_salvo(|| {
+                interpretar_con_fondo(&datos, destino, background, giro, a_pantalla, hilos, permiso)
+            })?;
+            foto.etapas.leer = leer;
+            Ok(foto)
+        })
+        .map_err(|e| if permiso(Paso::Seguir) { e } else { Error::Cancelada })
+}
+
+/// 按来源读取完整图片字节；ZIP 条目只解压该条目，不落临时文件。
+pub(crate) fn read_source(source: &crate::ImageSource, permiso: Permiso) -> Result<Vec<u8>, Error> {
+    match source {
+        crate::ImageSource::File(ruta) => leer(ruta, permiso),
+        crate::ImageSource::Zip { archive, entry } => {
+            crate::zip_source::read_entry(archive, entry, permiso)
+        }
+    }
+}
+
 /// `giro`: cuántos cuartos de vuelta sumarle a la foto derecha.
 pub fn abrir_con(
     ruta: &Path,
@@ -184,6 +238,7 @@ pub fn abrir_completa(
 }
 
 /// 使用指定透明背景模式打开原尺寸图片。
+#[cfg(test)]
 pub fn abrir_completa_fondo(
     ruta: &Path,
     max_lado: usize,
@@ -216,7 +271,7 @@ fn preparar(
         .map_err(|e| if permiso(Paso::Seguir) { e } else { Error::Cancelada })
 }
 
-const MAX_ARCHIVO: u64 = 2 << 30;
+pub(crate) const MAX_ARCHIVO: u64 = 2 << 30;
 
 fn error_lectura(e: std::io::Error) -> Error {
     match e.kind() {
@@ -908,3 +963,5 @@ mod pruebas {
         std::fs::remove_file(ruta).unwrap();
     }
 }
+
+

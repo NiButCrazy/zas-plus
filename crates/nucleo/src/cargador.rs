@@ -1,9 +1,9 @@
 //! Decodifica en segundo plano la foto actual y sus vecinas.
 
-use crate::foto::{AlphaBackground, abrir_completa_fondo, abrir_con_fondo};
+use crate::foto::{AlphaBackground, open_source_full_with_background, open_source_with_background};
 use crate::{Error, Foto, Parte, Paso, nucleos};
+use crate::image_source::ImageSource;
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::SystemTime;
 
@@ -22,8 +22,8 @@ struct Destino {
 /// Cuándo se modificó el archivo y cuánto mide: si cambia, es otra foto con el mismo nombre.
 type Huella = Option<(SystemTime, u64)>;
 
-fn huella(ruta: &Path) -> Huella {
-    let m = std::fs::metadata(ruta).ok()?;
+fn huella(source: &ImageSource) -> Huella {
+    let m = std::fs::metadata(source.disk_path()).ok()?;
     Some((m.modified().ok()?, m.len()))
 }
 
@@ -46,11 +46,11 @@ struct Reserva {
 #[derive(Default)]
 struct Estado {
     /// Por orden de urgencia; la primera es la que se está mirando.
-    deseadas: Vec<PathBuf>,
+    deseadas: Vec<ImageSource>,
     /// El giro es solo de la que se está mirando.
     destino: Destino,
-    en_curso: HashSet<PathBuf>,
-    listas: HashMap<PathBuf, Lista>,
+    en_curso: HashSet<ImageSource>,
+    listas: HashMap<ImageSource, Lista>,
     /// La memoria de cada foto que se está abriendo.
     reservas: HashMap<u64, Reserva>,
     ultima_reserva: u64,
@@ -60,16 +60,16 @@ struct Estado {
 }
 
 impl Estado {
-    fn destino(&self, ruta: &Path) -> Destino {
+    fn destino(&self, ruta: &ImageSource) -> Destino {
         let giro = if self.es_la_actual(ruta) { self.destino.giro } else { 0 };
         Destino { giro, ..self.destino }
     }
 
-    fn es_la_actual(&self, ruta: &Path) -> bool {
+    fn es_la_actual(&self, ruta: &ImageSource) -> bool {
         self.deseadas.first().is_some_and(|d| d == ruta)
     }
 
-    fn pendiente(&self, cuantas: usize) -> Option<PathBuf> {
+    fn pendiente(&self, cuantas: usize) -> Option<ImageSource> {
         self.deseadas
             .iter()
             .take(cuantas)
@@ -187,14 +187,14 @@ impl Cargador {
 
     /// Reemplaza la lista de fotos deseadas y suelta la memoria de las que ya no hacen falta.
     /// `giro`: cuartos de vuelta para la primera.
-    pub fn pedir(&self, deseadas: Vec<PathBuf>, tamano: Tamano, fondo: [u8; 3], giro: u8) {
+    pub fn pedir(&self, deseadas: Vec<ImageSource>, tamano: Tamano, fondo: [u8; 3], giro: u8) {
         self.pedir_con_fondo(deseadas, tamano, AlphaBackground::solid(fondo), giro);
     }
 
     /// 使用指定透明背景模式更新期望加载的图片列表。
     pub fn pedir_con_fondo(
         &self,
-        deseadas: Vec<PathBuf>,
+        deseadas: Vec<ImageSource>,
         tamano: Tamano,
         background: AlphaBackground,
         giro: u8,
@@ -208,7 +208,7 @@ impl Cargador {
     }
 
     /// La foto, si ya está y con el giro pedido. Tras cambiar el tamaño o el fondo puede ser la anterior.
-    pub fn obtener(&self, ruta: &Path) -> Option<Resultado> {
+    pub fn obtener(&self, ruta: &ImageSource) -> Option<Resultado> {
         let e = self.0.estado();
         let giro = e.destino(ruta).giro;
         e.listas.get(ruta).filter(|l| l.destino.giro == giro).map(|l| l.resultado.clone())
@@ -216,7 +216,7 @@ impl Cargador {
 
     /// Solo después de presentar la primera foto con adelanto. Si la fecha admite un
     /// cambio desde que arrancó el visor, queda sin validar hasta la próxima apertura.
-    pub fn registrar_adelanto(&self, ruta: &Path, foto: &Arc<Foto>, inicio: SystemTime) {
+    pub fn registrar_adelanto(&self, ruta: &ImageSource, foto: &Arc<Foto>, inicio: SystemTime) {
         let Some(h) = huella(ruta).filter(|(fecha, _)| *fecha < inicio) else { return };
         // Mientras se consultaba el disco pudo llegar otra versión de la misma ruta.
         let mut e = self.0.estado();
@@ -229,7 +229,7 @@ impl Cargador {
     }
 
     /// Suelta la foto si cambió o no se pudo comprobar. `true` si hubo que soltarla.
-    pub fn revalidar(&self, ruta: &Path) -> bool {
+    pub fn revalidar(&self, ruta: &ImageSource) -> bool {
         let ahora = huella(ruta);
         let mut e = self.0.estado();
         let cambio = e.listas.get(ruta).is_some_and(|l| l.huella.is_none() || l.huella != ahora);
@@ -243,7 +243,7 @@ impl Cargador {
     /// Si antes de terminar cambia algo de eso o se vuelve a llamar, entrega `Error::Cancelada`.
     pub fn completa(
         &self,
-        ruta: PathBuf,
+        ruta: ImageSource,
         max_lado: usize,
         entregar: impl FnOnce(Result<Foto, Error>) + Send + 'static,
     ) {
@@ -259,7 +259,7 @@ impl Cargador {
                     && e.es_la_actual(&ruta)
             };
             let permiso = |paso: Paso| c.permitir(id, paso, sirve, |_| true);
-            let mut r = abrir_completa_fondo(&ruta, max_lado, d.background, d.giro, &permiso);
+            let mut r = open_source_full_with_background(&ruta, max_lado, d.background, d.giro, &permiso);
             if !permiso(Paso::Seguir) {
                 r = Err(Error::Cancelada);
             }
@@ -315,7 +315,7 @@ fn trabajar(c: &Compartido, cuantas: usize) {
         };
         // Antes de leerla: si cambia en el medio, después se nota.
         let huella = if adelanto.is_none() { huella(&ruta) } else { None };
-        let r = abrir_con_fondo(
+        let r = open_source_with_background(
             &ruta,
             destino.tamano,
             destino.background,
@@ -341,8 +341,17 @@ fn trabajar(c: &Compartido, cuantas: usize) {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+    use std::path::{Path, PathBuf};
     use std::sync::mpsc;
     use std::time::Duration;
+
+    fn f(p: &PathBuf) -> ImageSource {
+        ImageSource::from(p.as_path())
+    }
+
+    fn fv(v: &[PathBuf]) -> Vec<ImageSource> {
+        v.iter().map(f).collect()
+    }
 
     #[test]
     fn carga_las_pedidas_suelta_las_demas_y_rehace_al_cambiar_de_tamano() {
@@ -360,29 +369,30 @@ mod pruebas {
                 rx.recv_timeout(Duration::from_secs(10)).expect("no llegó el aviso");
             }
         };
-        let ancho = |r: &Path| c.obtener(r).map(|f| f.unwrap().mapa.ancho);
+        let ancho = |r: &PathBuf| c.obtener(&f(r)).map(|f| f.unwrap().mapa.ancho);
 
-        c.pedir(rutas[..3].to_vec(), (32, 32), [0; 3], 0);
+        c.pedir(fv(&rutas[..3]), (32, 32), [0; 3], 0);
         esperar(3);
         assert!(rutas[..3].iter().all(|r| ancho(r) == Some(32)));
         assert_eq!(ancho(&rutas[3]), None);
 
-        c.pedir(rutas[2..5].to_vec(), (32, 32), [0; 3], 0);
+        c.pedir(fv(&rutas[2..5]), (32, 32), [0; 3], 0);
         esperar(2);
         assert_eq!(ancho(&rutas[0]), None);
         assert_eq!(ancho(&rutas[4]), Some(32));
 
-        c.pedir(vec![rutas[4].clone()], (16, 16), [0; 3], 0);
+        c.pedir(vec![f(&rutas[4])], (16, 16), [0; 3], 0);
         assert_eq!(ancho(&rutas[4]), Some(32), "sirve la anterior mientras llega la nueva");
         esperar(1);
         assert_eq!(ancho(&rutas[4]), Some(16));
 
-        c.pedir(vec![rutas[4].clone()], (16, 16), [9; 3], 0);
+        c.pedir(vec![f(&rutas[4])], (16, 16), [9; 3], 0);
         esperar(1); // otro fondo: se rehace
 
-        c.pedir(vec![dir.join("falta.png")], (16, 16), [0; 3], 0);
+        let falta = ImageSource::from(dir.join("falta.png"));
+        c.pedir(vec![falta.clone()], (16, 16), [0; 3], 0);
         esperar(1);
-        assert!(c.obtener(&dir.join("falta.png")).unwrap().is_err());
+        assert!(c.obtener(&falta).unwrap().is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -393,17 +403,17 @@ mod pruebas {
         let c = Cargador::nuevo(move || _ = tx.send(()));
         c.adelantar_vecinas();
         let esperar = || rx.recv_timeout(Duration::from_secs(10)).expect("no llegó el aviso");
-        let ancho = |r: &Path| c.obtener(r).map(|f| f.map(|f| f.mapa.ancho));
-        let pedir = || c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        let ancho = |r: &PathBuf| c.obtener(&f(r)).map(|f| f.map(|f| f.mapa.ancho));
+        let pedir = || c.pedir(fv(&rutas), (64, 64), [0; 3], 0);
         image::RgbImage::new(64, 32).save(&rutas[0]).unwrap();
         image::RgbImage::new(64, 32).save(&rutas[1]).unwrap();
         pedir();
         esperar();
         esperar();
-        assert!(!c.revalidar(&rutas[0]) && !c.revalidar(&rutas[1]));
+        assert!(!c.revalidar(&f(&rutas[0])) && !c.revalidar(&f(&rutas[1])));
 
         image::RgbImage::new(20, 10).save(&rutas[0]).unwrap();
-        assert!(c.revalidar(&rutas[0]) && !c.revalidar(&rutas[1]));
+        assert!(c.revalidar(&f(&rutas[0])) && !c.revalidar(&f(&rutas[1])));
         assert!(ancho(&rutas[0]).is_none());
         pedir();
         esperar();
@@ -411,7 +421,7 @@ mod pruebas {
         assert_eq!(ancho(&rutas[1]).unwrap().unwrap(), 64);
 
         std::fs::remove_file(&rutas[0]).unwrap();
-        assert!(c.revalidar(&rutas[0]));
+        assert!(c.revalidar(&f(&rutas[0])));
         pedir();
         esperar();
         assert!(matches!(ancho(&rutas[0]), Some(Err(Error::NoEsta))));
@@ -425,28 +435,28 @@ mod pruebas {
         let (tx, rx) = mpsc::channel();
         let c = Cargador::con_adelanto(move || _ = tx.send(()), |_| {});
         let esperar = || rx.recv_timeout(Duration::from_secs(10)).expect("no llegó el aviso");
-        let foto = |ruta: &Path| c.obtener(ruta).unwrap().unwrap();
-        let pedir = || c.pedir(rutas.clone(), (128, 128), [0; 3], 0);
-        let inicio = huella(primera).unwrap().0 + Duration::from_secs(10);
+        let foto = |ruta: &PathBuf| c.obtener(&f(ruta)).unwrap().unwrap();
+        let pedir = || c.pedir(fv(&rutas), (128, 128), [0; 3], 0);
+        let inicio = huella(&f(primera)).unwrap().0 + Duration::from_secs(10);
 
         pedir();
         esperar();
         let a = foto(primera);
-        assert!(c.0.estado().listas[primera].huella.is_none());
-        c.registrar_adelanto(primera, &a, inicio);
+        assert!(c.0.estado().listas[&f(primera)].huella.is_none());
+        c.registrar_adelanto(&f(primera), &a, inicio);
         c.adelantar_vecinas();
         esperar();
         let b = foto(vecina);
         for (ruta, antes) in [(primera, &a), (vecina, &b)] {
-            assert!(!c.revalidar(ruta));
+            assert!(!c.revalidar(&f(ruta)));
             assert!(Arc::ptr_eq(antes, &foto(ruta)));
         }
 
         // Cambia el tamaño del archivo, pero conserva la fecha.
-        let fecha = huella(primera).unwrap().0;
+        let fecha = huella(&f(primera)).unwrap().0;
         image::RgbImage::new(20, 10).save(primera).unwrap();
         std::fs::File::options().write(true).open(primera).unwrap().set_modified(fecha).unwrap();
-        assert!(c.revalidar(primera));
+        assert!(c.revalidar(&f(primera)));
         pedir();
         esperar();
         let nueva = foto(primera);
@@ -454,10 +464,10 @@ mod pruebas {
         assert!(Arc::ptr_eq(&b, &foto(vecina)));
 
         // Basta con que cambie la fecha de la vecina, sin variar su longitud.
-        let otra = huella(vecina).unwrap().0 + Duration::from_secs(10);
+        let otra = huella(&f(vecina)).unwrap().0 + Duration::from_secs(10);
         std::fs::File::options().write(true).open(vecina).unwrap().set_modified(otra).unwrap();
-        assert!(c.revalidar(vecina));
-        c.pedir(vec![vecina.clone(), primera.clone()], (128, 128), [0; 3], 0);
+        assert!(c.revalidar(&f(vecina)));
+        c.pedir(vec![f(vecina), f(primera)], (128, 128), [0; 3], 0);
         esperar();
         assert!(!Arc::ptr_eq(&b, &foto(vecina)));
         assert!(Arc::ptr_eq(&nueva, &foto(primera)));
@@ -470,16 +480,16 @@ mod pruebas {
         let ruta = &rutas[0];
         let (tx, rx) = mpsc::channel();
         let c = Cargador::con_adelanto(move || _ = tx.send(()), |_| {});
-        let inicio = huella(ruta).unwrap().0;
-        c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        let inicio = huella(&f(ruta)).unwrap().0;
+        c.pedir(fv(&rutas), (64, 64), [0; 3], 0);
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        let foto = c.obtener(ruta).unwrap().unwrap();
+        let foto = c.obtener(&f(ruta)).unwrap().unwrap();
         image::RgbImage::new(32, 16).save(ruta).unwrap();
-        c.registrar_adelanto(ruta, &foto, inicio);
-        assert!(c.revalidar(ruta));
-        c.pedir(rutas.clone(), (64, 64), [0; 3], 0);
+        c.registrar_adelanto(&f(ruta), &foto, inicio);
+        assert!(c.revalidar(&f(ruta)));
+        c.pedir(fv(&rutas), (64, 64), [0; 3], 0);
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
-        assert_eq!(c.obtener(ruta).unwrap().unwrap().original, (32, 16));
+        assert_eq!(c.obtener(&f(ruta)).unwrap().unwrap().original, (32, 16));
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -493,25 +503,25 @@ mod pruebas {
         let c = Cargador::nuevo(move || _ = tx.send(()));
         c.adelantar_vecinas();
         let hasta = |ruta: &PathBuf, medida| {
-            let ver = || c.obtener(ruta).map(|f| f.unwrap()).map(|f| (f.mapa.ancho, f.mapa.alto));
+            let ver = || c.obtener(&f(ruta)).map(|f| f.unwrap()).map(|f| (f.mapa.ancho, f.mapa.alto));
             while ver() != Some(medida) {
                 rx.recv_timeout(Duration::from_secs(10)).expect("no llegó");
             }
         };
         let (a, b) = (rutas[0].clone(), rutas[1].clone());
         let pedir = |primera: &PathBuf, otra: &PathBuf, giro| {
-            c.pedir(vec![primera.clone(), otra.clone()], (32, 32), [0; 3], giro)
+            c.pedir(vec![f(primera), f(otra)], (32, 32), [0; 3], giro)
         };
         pedir(&a, &b, 0);
         hasta(&a, (32, 16));
         hasta(&b, (32, 16));
         pedir(&a, &b, 1);
         // La que no está girada ya no sirve, ni siquiera mientras tanto.
-        assert!(c.obtener(&a).is_none_or(|f| f.unwrap().mapa.ancho == 16));
+        assert!(c.obtener(&f(&a)).is_none_or(|f| f.unwrap().mapa.ancho == 16));
         hasta(&a, (16, 32));
         hasta(&b, (32, 16));
         let (tx, completa) = mpsc::channel();
-        c.completa(a.clone(), 16384, move |r| _ = tx.send(r.map(|f| (f.mapa.ancho, f.mapa.alto))));
+        c.completa(f(&a), 16384, move |r| _ = tx.send(r.map(|f| (f.mapa.ancho, f.mapa.alto))));
         assert_eq!(completa.recv_timeout(Duration::from_secs(10)).unwrap(), Ok((32, 64)));
         // Al pasar a la otra, esta vuelve a su lugar.
         pedir(&b, &a, 0);
@@ -533,9 +543,9 @@ mod pruebas {
     #[test]
     fn las_vecinas_esperan_memoria_y_la_actual_no() {
         let c = Cargador::con_presupuesto(|| (), None, 100);
-        let (a, b) = (PathBuf::from("a"), PathBuf::from("b"));
+        let (a, b) = (ImageSource::from(Path::new("a")), ImageSource::from(Path::new("b")));
         c.0.estado().deseadas = vec![a.clone(), b.clone()];
-        let pedir = |id, paso, ruta: &PathBuf| {
+        let pedir = |id, paso, ruta: &ImageSource| {
             let (c, ruta) = (c.0.clone(), ruta.clone());
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
@@ -581,7 +591,7 @@ mod pruebas {
         let c = Cargador::con_presupuesto(move || _ = tx.send(()), None, 1);
         c.adelantar_vecinas();
         for vuelta in 0..20 {
-            c.pedir(rutas.clone(), (32 + vuelta, 32 + vuelta), [0; 3], 0);
+            c.pedir(fv(&rutas), (32 + vuelta, 32 + vuelta), [0; 3], 0);
             for _ in 0..4 {
                 rx.recv_timeout(Duration::from_secs(10)).expect("se trabó");
             }
@@ -598,10 +608,10 @@ mod pruebas {
         let c = Cargador::nuevo(|| ());
         let completa = |ruta: &PathBuf| {
             let (tx, rx) = mpsc::channel();
-            c.completa(ruta.clone(), 16384, move |r| _ = tx.send(r.map(|f| f.mapa.ancho)));
+            c.completa(f(ruta), 16384, move |r| _ = tx.send(r.map(|f| f.mapa.ancho)));
             move || rx.recv_timeout(Duration::from_secs(20)).unwrap()
         };
-        let mirar = |ruta: &PathBuf, fondo| c.pedir(vec![ruta.clone()], (16, 16), [fondo; 3], 0);
+        let mirar = |ruta: &PathBuf, fondo| c.pedir(vec![f(ruta)], (16, 16), [fondo; 3], 0);
 
         mirar(&rutas[0], 0);
         assert_eq!(completa(&rutas[0])(), Ok(3000));
@@ -618,3 +628,5 @@ mod pruebas {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+

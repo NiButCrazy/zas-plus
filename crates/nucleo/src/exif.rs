@@ -31,6 +31,30 @@ impl ExifData {
     }
 }
 
+/// 从图片文件或 ZIP 条目读取 EXIF；ZIP 条目会解压该条目到内存后解析。
+pub fn read_source(source: &crate::ImageSource) -> Option<ExifData> {
+    match source {
+        crate::ImageSource::File(ruta) => leer(ruta),
+        crate::ImageSource::Zip { archive, entry } => {
+            let datos = crate::zip_source::read_entry_full(archive, entry)?;
+            let mut lector = std::io::Cursor::new(datos);
+            let exif = Reader::new().read_from_container(&mut lector).ok()?;
+            let datos = ExifData {
+                camera: camera(&exif),
+                lens: texto(&exif, Tag::LensModel),
+                taken: texto(&exif, Tag::DateTimeOriginal)
+                    .or_else(|| texto(&exif, Tag::DateTime)),
+                aperture: texto_con_unidad(&exif, Tag::FNumber),
+                shutter: texto_con_unidad(&exif, Tag::ExposureTime),
+                iso: texto(&exif, Tag::PhotographicSensitivity),
+                focal_length: texto_con_unidad(&exif, Tag::FocalLength),
+                exposure_bias: texto_con_unidad(&exif, Tag::ExposureBiasValue),
+            };
+            (!datos.is_empty()).then_some(datos)
+        }
+    }
+}
+
 /// 从图片文件读取 EXIF；只读取容器中的元数据，不执行完整解码。
 pub fn leer(ruta: &Path) -> Option<ExifData> {
     let archivo = File::open(ruta).ok()?;
@@ -113,3 +137,4 @@ mod pruebas {
         assert_eq!(par(None, None), None);
     }
 }
+
