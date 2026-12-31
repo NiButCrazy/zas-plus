@@ -56,3 +56,5 @@ sort_reverse = false
 color = "#16181D"
 # 背景透明度，0~90
 opacity = 0
+# 是否给原生标题栏启用 Windows 11 亚克力背景，默认关闭；无标题栏和全屏模式不生效
+titlebar_acrylic = false

@@ -38,6 +38,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 | `sort_reverse` | `false` | `true` / `false` | 是否把当前排序结果倒序；与 `sort_mode` 叠加生效；右键菜单可临时切换 | `sort_reverse = true` |
 | `background.color` | `"#16181D"` | `#RRGGBB` | 背景颜色 | `color = "#101216"` |
 | `background.opacity` | `0` | `0` ~ `90` | 背景透明度，数值越大越透明 | `opacity = 20` |
+| `background.titlebar_acrylic` | `false` | `true` / `false` | 是否给原生标题栏启用 Windows 11 亚克力背景；无标题栏和全屏模式不生效 | `titlebar_acrylic = true` |
 
 说明：
 
@@ -70,6 +71,7 @@ sort_reverse = false
 [background]
 color = "#16181D"
 opacity = 0
+titlebar_acrylic = false
 ```
 
 ## input.toml

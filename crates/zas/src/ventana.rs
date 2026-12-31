@@ -347,6 +347,7 @@ fn crear(pantalla: &MONITORINFO, completa: bool, lugar: Option<Lugar>) -> Result
         for atributo in [DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE] {
             _ = dinamico::atributo_de_dwm(hwnd, atributo, true);
         }
+        aplicar_fondo_titulo(hwnd);
         Ok(hwnd)
     }
 }
@@ -827,6 +828,22 @@ fn window_style() -> WINDOW_STYLE {
     if SIN_TITULO.get() { ESTILO_SIN_TITULO } else { ESTILO_VENTANA }
 }
 
+/// 按配置为带系统标题栏的普通窗口启用或关闭 Windows 11 亚克力标题栏。
+fn aplicar_fondo_titulo(hwnd: HWND) {
+    let activo = preferencias::titlebar_acrylic()
+        && !SIN_TITULO.get()
+        && !a_pantalla_completa(hwnd);
+    let fondo = if activo { DWMSBT_TRANSIENTWINDOW } else { DWMSBT_NONE };
+    unsafe {
+        _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&raw const fondo).cast(),
+            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+        );
+    }
+}
+
 /// 当前窗口是否处于普通窗口的无标题栏状态。
 fn titleless_frame_active(hwnd: HWND) -> bool {
     if !SIN_TITULO.get()
@@ -982,6 +999,7 @@ fn apply_window_style(hwnd: HWND) {
             );
         }
     }
+    aplicar_fondo_titulo(hwnd);
     con_app(|a| a.cambiar_tamano(true));
 }
 
@@ -1057,6 +1075,7 @@ pub(crate) fn alternar_pantalla_completa(hwnd: HWND) {
             _ = ShowWindow(hwnd, SW_MAXIMIZE);
         }
     }
+    aplicar_fondo_titulo(hwnd);
     con_app(|a| a.cambiar_tamano(true));
 }
 

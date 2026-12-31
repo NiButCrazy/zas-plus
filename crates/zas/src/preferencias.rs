@@ -137,6 +137,8 @@ pub struct Config {
     pub sort_reverse: bool,
     pub al_abrir: AlAbrir,
     pub aspecto: Aspecto,
+    /// 是否给原生标题栏启用 Windows 11 亚克力背景，默认关闭。
+    pub titlebar_acrylic: bool,
 }
 
 impl Default for Config {
@@ -157,6 +159,7 @@ impl Default for Config {
             sort_reverse: false,
             al_abrir: AlAbrir::Ultima,
             aspecto: Aspecto::default(),
+            titlebar_acrylic: false,
         }
     }
 }
@@ -286,7 +289,7 @@ const CLAVES_CONFIG: [&str; 15] = [
     "sort_reverse",
     "background",
 ];
-const CLAVES_BACKGROUND: [&str; 2] = ["color", "opacity"];
+const CLAVES_BACKGROUND: [&str; 3] = ["color", "opacity", "titlebar_acrylic"];
 
 /// 解析配置并收集可继续启动的诊断信息：语法错误返回 `Err`，字段值或类型问题返回错误列表。
 fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
@@ -405,6 +408,14 @@ fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
                         ));
                     }
                     c.aspecto.transparencia = limitado as u8;
+                }
+                if let Some(v) = leer_booleano(
+                    bg,
+                    "titlebar_acrylic",
+                    "background.titlebar_acrylic",
+                    &mut errores,
+                ) {
+                    c.titlebar_acrylic = v;
                 }
             }
             None => errores.push("config.toml：background 应为表".into()),
@@ -594,6 +605,11 @@ pub fn aspecto() -> Aspecto {
     config().aspecto
 }
 
+/// 是否给原生标题栏启用 Windows 11 亚克力背景。
+pub fn titlebar_acrylic() -> bool {
+    config().titlebar_acrylic
+}
+
 fn al_abrir() -> AlAbrir {
     config().al_abrir
 }
@@ -743,6 +759,7 @@ mod pruebas {
             [background]
             color = "#112233"
             opacity = 40
+            titlebar_acrylic = true
             "##,
         )
         .unwrap();
@@ -762,6 +779,7 @@ mod pruebas {
         assert!(c.sort_reverse);
         assert_eq!(c.aspecto.color, [0x11, 0x22, 0x33]);
         assert_eq!(c.aspecto.transparencia, 40);
+        assert!(c.titlebar_acrylic);
     }
 
     #[test]
