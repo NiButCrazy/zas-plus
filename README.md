@@ -9,7 +9,7 @@
 
 **Zas Plus** 是基于 [reiterstahl/zas](https://github.com/reiterstahl/zas) 的 Windows 10+ x64 图片查看器分支，保留轻量快速的原生查看体验，并补充简体中文界面、配置文件与快捷键系统、图片排序、单实例模式及一系列 UI 交互优化。
 
-[上游仓库](https://github.com/reiterstahl/zas) · [配置指南](docs/config.md) · [更新日志](docs/CHANGELOG.md)
+[上游仓库](https://github.com/reiterstahl/zas) · [配置指南](docs/config.md) · [扩展插件](docs/extensions.md) · [更新日志](docs/CHANGELOG.md)
 
 </div>
 
