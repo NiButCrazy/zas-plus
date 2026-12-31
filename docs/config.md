@@ -14,7 +14,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 - 使用 `--no-config` 时，忽略上述文件，使用内置默认配置和默认快捷键模板。
 - 使用 `--reset` 时，把默认位置的 `config.toml`、`input.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 保存的窗口状态，然后直接退出，不打开窗口。
 - `config.toml` 语法错误时会回退默认设置并在界面提示；单个字段取值无效时回退该字段默认值。
-- 右键菜单的“设置”包含四个子项：“应用”打开当前 `config.toml`，“快捷键”打开当前 `input.toml`，“配置目录”打开配置目录，“配置文档”会在配置目录覆盖生成 `config.example.toml`、`input.example.toml` 和 `config.md`，然后用系统默认程序打开 `config.md`；`--no-config` 下前两项不可用，配置目录和配置文档回退到默认配置目录。
+- 右键菜单的“设置”包含四个子项：“应用配置”打开当前 `config.toml`，“按键映射”打开当前 `input.toml`，“配置目录”打开配置目录，“配置文档”会在配置目录覆盖生成 `config.example.toml`、`input.example.toml` 和 `config.md`，然后用系统默认程序打开 `config.md`；`--no-config` 下前两项不可用，配置目录和配置文档回退到默认配置目录。
 
 ## config.toml
 

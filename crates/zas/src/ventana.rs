@@ -1289,12 +1289,10 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::Cerrar) => destruir(hwnd),
         // Se conecta el navegador, y solo si se pide: Zas nunca usa la red.
         Some(Accion::VerSiHayNueva) => {
-            if dinamico::abrir_en_navegador(hwnd, textos().pagina_version).is_err() {
-                con_app(|a| {
-                    a.rotular(textos().sin_navegador.into());
-                    a.pintar();
-                });
-            }
+            abrir_en_navegador(hwnd, textos().pagina_version);
+        }
+        Some(Accion::OpenRepository) => {
+            abrir_en_navegador(hwnd, textos().repository_url);
         }
         None => MENU_CERRADO.set(Some(Instant::now())),
     }
@@ -1412,6 +1410,15 @@ fn intentar_abrir(hwnd: HWND, ruta: Option<std::path::PathBuf>, error: &'static 
     if abierto.is_err() {
         con_app(|a| {
             a.rotular(error.into());
+            a.pintar();
+        });
+    }
+}
+
+fn abrir_en_navegador(hwnd: HWND, url: &str) {
+    if dinamico::abrir_en_navegador(hwnd, url).is_err() {
+        con_app(|a| {
+            a.rotular(textos().sin_navegador.into());
             a.pintar();
         });
     }

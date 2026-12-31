@@ -98,6 +98,53 @@ impl KeyChord {
         // `+`/`-` 在不同键盘布局上可能需要 Shift，默认忽略这两个键的 Shift 状态。
         matches!(self.key, Key::Plus | Key::Minus) || self.shift == pressed.shift
     }
+
+    /// 将快捷键组合格式化为右键菜单显示的文本。
+    fn label(&self) -> String {
+        let mut text = String::new();
+        if self.ctrl {
+            text.push_str("Ctrl+");
+        }
+        if self.alt {
+            text.push_str("Alt+");
+        }
+        if self.shift {
+            text.push_str("Shift+");
+        }
+        text.push_str(&key_label(self.key));
+        text
+    }
+}
+
+fn key_label(key: Key) -> String {
+    match key {
+        Key::Letter(c) => c.to_string(),
+        Key::Digit(n) => n.to_string(),
+        Key::Function(n) => format!("F{n}"),
+        Key::Escape => "Esc".into(),
+        Key::Enter => "Enter".into(),
+        Key::Space => "Space".into(),
+        Key::Left => "Left".into(),
+        Key::Right => "Right".into(),
+        Key::Up => "Up".into(),
+        Key::Down => "Down".into(),
+        Key::PageUp => "PageUp".into(),
+        Key::PageDown => "PageDown".into(),
+        Key::Home => "Home".into(),
+        Key::End => "End".into(),
+        Key::Backspace => "Backspace".into(),
+        Key::Tab => "Tab".into(),
+        Key::Insert => "Insert".into(),
+        Key::Delete => "Delete".into(),
+        Key::Plus => "+".into(),
+        Key::Minus => "-".into(),
+        Key::MouseBack => "Mouse Back".into(),
+        Key::MouseForward => "Mouse Forward".into(),
+        Key::MouseDouble => "Double Click".into(),
+        Key::MouseRight => "Right Click".into(),
+        Key::WheelUp => "Wheel Up".into(),
+        Key::WheelDown => "Wheel Down".into(),
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -112,6 +159,16 @@ impl Keymap {
             .rev()
             .find(|(chord, _)| chord.matches(pressed))
             .map(|(_, action)| action.clone())
+    }
+
+    /// 查找某个动作当前实际生效的第一个快捷键，并格式化为菜单文本。
+    fn shortcut_label(&self, action: &Action) -> Option<String> {
+        self.bindings.iter().find_map(|(chord, bound)| {
+            if bound != action {
+                return None;
+            }
+            (self.find(chord).as_ref() == Some(action)).then(|| chord.label())
+        })
     }
 }
 
@@ -211,6 +268,11 @@ fn crear_por_defecto(path: &Path) -> std::io::Result<()> {
 
 fn map() -> &'static Keymap {
     KEYMAP.get_or_init(|| parse(TEMPLATE).keymap)
+}
+
+/// 获取某个快捷键动作当前实际生效的快捷键文本；未绑定时返回 `None`。
+pub fn shortcut_label(action: &Action) -> Option<String> {
+    map().shortcut_label(action)
 }
 
 /// 根据当前按下的虚拟键和修饰键查找对应命令。
@@ -611,5 +673,31 @@ mod pruebas {
         assert_eq!(parsed.keymap.find(&parse_chord("R").unwrap()), Some(Action::Rotate));
         assert_eq!(parsed.keymap.find(&parse_chord("1").unwrap()), Some(Action::ActualSize));
         assert_eq!(parsed.keymap.find(&parse_chord("Q").unwrap()), None);
+    }
+
+    #[test]
+    fn menu_shortcuts_use_effective_default_bindings() {
+        let parsed = parse(TEMPLATE);
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Quit).as_deref(), Some("Esc"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Open).as_deref(), Some("Ctrl+O"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Fullscreen).as_deref(), Some("F"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Rotate).as_deref(), Some("R"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::ToggleInfo).as_deref(), Some("Tab"));
+        assert_eq!(
+            parsed.keymap.shortcut_label(&Action::ToggleTitleFullPath).as_deref(),
+            Some("P")
+        );
+    }
+
+    #[test]
+    fn menu_shortcuts_follow_overrides_and_removals() {
+        let parsed = parse("Ctrl+Q quit\nF fullscreen\nF quit\nF11 fullscreen\n");
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Quit).as_deref(), Some("Ctrl+Q"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Fullscreen).as_deref(), Some("F11"));
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Open), None);
+
+        let parsed = parse("Shift+Ctrl+J move 2\n");
+        assert_eq!(parsed.keymap.shortcut_label(&Action::Move(2)).as_deref(), Some("Ctrl+Shift+J"));
     }
 }

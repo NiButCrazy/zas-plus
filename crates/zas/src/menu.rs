@@ -1,6 +1,7 @@
 //! Menú del clic derecho: lo poco que se puede elegir en Zas, sin ventana de opciones.
 
 use crate::idioma::{self, Idioma, textos};
+use crate::keymap::{self, Action as KeyAction};
 use crate::menu_theme;
 use crate::preferencias::Aspecto;
 use windows::Win32::Foundation::{HWND, POINT};
@@ -33,6 +34,7 @@ pub enum Accion {
     ErroresConfig,
     Cerrar,
     VerSiHayNueva,
+    OpenRepository,
 }
 
 /// Lo que hoy está elegido.
@@ -98,6 +100,14 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         let marca = if marcado { MF_CHECKED } else { MF_UNCHECKED };
         unsafe { AppendMenuW(m, MF_STRING | marca, acciones.len(), &HSTRING::from(texto)) }
     };
+    let info = |m: HMENU, texto: &str| unsafe {
+        AppendMenuW(
+            m,
+            MF_STRING | MF_DISABLED | MF_GRAYED,
+            0,
+            &HSTRING::from(texto),
+        )
+    };
     let submenu = |texto: &str| unsafe {
         let s = CreatePopupMenu()?;
         AppendMenuW(menu, MF_POPUP, s.0 as usize, &HSTRING::from(texto)).map(|()| s)
@@ -106,11 +116,26 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     let separar = || separate_in(menu);
 
     let t = textos();
+    // 快捷键提示跟随 input.toml 当前实际生效的绑定；没有绑定则不显示。
+    let etiqueta = |texto: &str, accion: KeyAction| match keymap::shortcut_label(&accion) {
+        Some(atajo) => format!("{texto}\t{atajo}"),
+        None => texto.to_string(),
+    };
     let modo = if e.completa { t.ver_en_ventana } else { t.ver_completa };
-    renglon(menu, modo, false, Accion::AlternarVentana)?;
-    renglon(menu, t.abrir_otra, false, Accion::AbrirOtra)?;
+    renglon(
+        menu,
+        &etiqueta(modo, KeyAction::Fullscreen),
+        false,
+        Accion::AlternarVentana,
+    )?;
+    renglon(
+        menu,
+        &etiqueta(t.abrir_otra, KeyAction::Open),
+        false,
+        Accion::AbrirOtra,
+    )?;
     if e.hay_foto {
-        renglon(menu, t.girar, false, Accion::Girar)?;
+        renglon(menu, &etiqueta(t.girar, KeyAction::Rotate), false, Accion::Girar)?;
     }
     if let Some(si) = e.repite {
         renglon(menu, t.repetir, si, Accion::Repetir)?;
@@ -136,8 +161,18 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         }
         separate_in(s)?;
         renglon(s, t.sort_reverse, e.sort_reverse, Accion::SortReverse)?;
-        renglon(menu, t.info_panel, e.info_panel, Accion::InfoPanel)?;
-        renglon(menu, t.title_full_path, e.title_full_path, Accion::TitleFullPath)?;
+        renglon(
+            menu,
+            &etiqueta(t.info_panel, KeyAction::ToggleInfo),
+            e.info_panel,
+            Accion::InfoPanel,
+        )?;
+        renglon(
+            menu,
+            &etiqueta(t.title_full_path, KeyAction::ToggleTitleFullPath),
+            e.title_full_path,
+            Accion::TitleFullPath,
+        )?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;
@@ -163,13 +198,15 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(s, t.config_shortcuts, false, Accion::OpenInputConfig)?;
     renglon(s, t.config_dir, false, Accion::OpenConfigDir)?;
     renglon(s, t.config_docs, false, Accion::OpenConfigDocs)?;
+    let s = submenu(t.about)?;
+    renglon(s, t.ver_si_hay_nueva, false, Accion::VerSiHayNueva)?;
+    renglon(s, t.repository, false, Accion::OpenRepository)?;
+    info(s, &format!("Zas Plus {}", env!("CARGO_PKG_VERSION")))?;
+    info(s, &format!("{} {}", t.author, "NiButCrazy"))?;
     if e.has_config_errors {
         renglon(menu, t.config_errors_menu, e.config_errors_visible, Accion::ErroresConfig)?;
     }
     separar()?;
-    renglon(menu, t.cerrar, false, Accion::Cerrar)?;
-    separar()?;
-    let version = format!("Zas {} · {}", env!("CARGO_PKG_VERSION"), t.ver_si_hay_nueva);
-    renglon(menu, &version, false, Accion::VerSiHayNueva)
+    renglon(menu, &etiqueta(t.cerrar, KeyAction::Quit), false, Accion::Cerrar)
 }
 
