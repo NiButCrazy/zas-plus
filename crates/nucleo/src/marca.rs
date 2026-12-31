@@ -1,4 +1,4 @@
-//! Colores y animación del logo, calcados de `arte/zas-animado.svg`.
+//! Colores y animación del logo, calcados de `assets/zas-animado.svg`.
 
 /// Tinta de la marca y fondo del visor (RGB).
 pub const TINTA: [u8; 3] = [0x16, 0x18, 0x1D];

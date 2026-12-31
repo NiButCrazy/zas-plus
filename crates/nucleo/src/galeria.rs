@@ -880,7 +880,7 @@ mod pruebas {
 
     #[test]
     fn el_instalador_registra_las_mismas_extensiones() {
-        let guion = include_str!("../../../instalador/zas.nsi");
+        let guion = include_str!("../../../installer/installer.nsi");
         let mut registradas: Vec<&str> = guion
             .lines()
             .filter_map(|l| l.trim().strip_prefix("!insertmacro ${ACCION} \""))

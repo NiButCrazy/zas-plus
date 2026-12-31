@@ -1,8 +1,8 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="arte/zas-animado-fondo-oscuro.svg">
-  <img src="arte/zas-animado.svg" width="360" alt="Zas">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/zas-animado-fondo-oscuro.svg">
+  <img src="assets/zas-animado.svg" width="360" alt="Zas">
 </picture>
 
 **Doble clic. Zas. Ahí está tu foto.**
@@ -284,8 +284,8 @@ La prueba con archivos al azar se repite todas las semanas. Está todo en este r
 | `crates/nucleo` | Núcleo: decodificación, escalado, galería y zoom |
 | `crates/zas` | El visor para Windows |
 | `crates/medidor` | La herramienta de medición |
-| `instalador` | Guion del instalador |
-| `arte` | Logo, icono y animación |
+| `installer` | Guion del instalador |
+| `assets` | Logo, icono y animación |
 | `tools` | Compilación y pruebas |
 
 ## Compilar

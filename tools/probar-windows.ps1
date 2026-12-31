@@ -82,7 +82,7 @@ Write-Host "Pantalla $($P.Width)x$($P.Height); $((Get-CimInstance Win32_VideoCon
 Exige (Cerca (Punto $x $my) 0 200 0) 'fondo verde de prueba'
 
 # --- Instalar
-$i = Get-Item "$raiz\dist\Instalar-Zas-*.exe"
+$i = Get-Item "$raiz\dist\Zas-Plus-Setup-*.exe"
 Start-Process $i.FullName '/S' -Wait
 $zas = "$env:LOCALAPPDATA\Programs\Zas\zas.exe"
 Exige (Test-Path $zas) 'instalado'
@@ -248,7 +248,7 @@ Cierra
 # --- Asociación y desinstalación
 Exige ([W]::AbreComo('Zas.PNG', 'C:\fotos\foto 1.png')) 'Windows conoce el tipo Zas.PNG'; $h = Espera; Start-Sleep 1
 Exige ([W]::Titulo($h) -eq 'foto 1.png - Zas') "abre por asociación: $([W]::Titulo($h))"
-Start-Process "$env:LOCALAPPDATA\Programs\Zas\Desinstalar.exe" '/S' -Wait; Start-Sleep 4
+Start-Process "$env:LOCALAPPDATA\Programs\Zas\Uninstall.exe" '/S' -Wait; Start-Sleep 4
 Exige (-not (Get-Process zas -ErrorAction SilentlyContinue)) 'el desinstalador cierra Zas'
 Exige (-not (Test-Path $zas)) 'desinstala con Zas abierto'
 Exige (-not (Test-Path HKCU:\Software\Zas)) 'no deja preferencias'

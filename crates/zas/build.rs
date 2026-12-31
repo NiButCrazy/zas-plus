@@ -1,6 +1,6 @@
 fn main() {
     println!("cargo:rerun-if-changed=recursos");
-    println!("cargo:rerun-if-changed=../../arte/zas.ico");
+    println!("cargo:rerun-if-changed=../../assets/zas.ico");
     if std::env::var("CARGO_CFG_WINDOWS").is_ok() {
         // El número de versión sale de Cargo.toml.
         let version = env!("CARGO_PKG_VERSION");

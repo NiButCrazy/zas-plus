@@ -53,11 +53,11 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if (-not $version) { throw "Version not found in Cargo.toml" }
           New-Item -ItemType Directory -Force dist | Out-Null
-          Remove-Item "dist/Instalar-Zas-Plus-*.exe", "dist/Zas-Plus-portable-*.zip" -ErrorAction SilentlyContinue
+          Remove-Item "dist/Zas-Plus-Setup-*.exe", "dist/Zas-Plus-portable-*.zip" -ErrorAction SilentlyContinue
           Copy-Item target/release/zas.exe dist/zas.exe -Force
           Copy-Item target/release/medidor.exe dist/medidor.exe -Force
           python tools/licencias.py zas x86_64-pc-windows-msvc dist/LICENCIAS.txt
-          & "C:\Program Files (x86)\NSIS\makensis.exe" -V2 -WX "-DVERSION=$version" instalador/zas.nsi
+          & "C:\Program Files (x86)\NSIS\makensis.exe" -V2 -WX "-DVERSION=$version" installer/installer.nsi
           $stage = Join-Path $env:RUNNER_TEMP "zas-plus-portable"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           $folder = Join-Path $stage "Zas-$version"
@@ -122,7 +122,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           version="${TAG#v}"
-          installer="dist/Instalar-Zas-Plus-${version}.exe"
+          installer="dist/Zas-Plus-Setup-${version}.exe"
           portable="dist/Zas-Plus-portable-${version}.zip"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$installer" "$portable" --clobber

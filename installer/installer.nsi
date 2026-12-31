@@ -1,7 +1,7 @@
 ﻿; Instalador de Zas. Se instala por usuario, sin permisos de administrador.
-; Se compila en el flujo de GitHub (.github/workflows/windows.yml): makensis -DVERSION=x.y.z instalador/zas.nsi
+; Se compila en el flujo de GitHub (.github/workflows/windows.yml): makensis -DVERSION=x.y.z installer/installer.nsi
 ;
-; Silencioso: Instalar-Zas-Plus.exe /S [/EFECTO=1]
+; Silencioso: Zas-Plus-Setup-${VERSION}.exe /S [/EFECTO=1]
 
 Unicode true
 !include "MUI2.nsh"
@@ -15,7 +15,7 @@ Unicode true
 !define MUI_LANGDLL_REGISTRY_VALUENAME "InstallerLanguage"
 
 Name "Zas"
-OutFile "..\dist\Instalar-Zas-Plus-${VERSION}.exe"
+OutFile "..\dist\Zas-Plus-Setup-${VERSION}.exe"
 RequestExecutionLevel user
 InstallDir "$LOCALAPPDATA\Programs\Zas"
 InstallDirRegKey HKCU "Software\Zas" "Carpeta"
@@ -24,8 +24,8 @@ ManifestDPIAware true
 BrandingText "Zas ${VERSION}"
 
 VIProductVersion "${VERSION}.0"
-VIAddVersionKey "ProductName" "Zas"
-VIAddVersionKey "FileDescription" "Instalador de Zas"
+VIAddVersionKey "ProductName" "Zas Plus"
+VIAddVersionKey "FileDescription" "Zas Plus Setup"
 VIAddVersionKey "LegalCopyright" "GPL-3.0"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "ProductVersion" "${VERSION}"
@@ -36,9 +36,9 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 
 ; --- Páginas -------------------------------------------------------------------------------------
 
-!define MUI_ICON "..\arte\zas.ico"
-!define MUI_UNICON "..\arte\zas.ico"
-!define MUI_WELCOMEFINISHPAGE_BITMAP "..\arte\instalador.bmp"
+!define MUI_ICON "..\assets\zas.ico"
+!define MUI_UNICON "..\assets\zas.ico"
+!define MUI_WELCOMEFINISHPAGE_BITMAP "..\assets\installer.bmp"
 !define MUI_COMPONENTSPAGE_SMALLDESC
 !define MUI_ABORTWARNING
 
@@ -170,7 +170,7 @@ Section "Zas" S_ZAS
   File "..\dist\zas.exe"
   File "..\dist\LICENCIAS.txt"
   File "..\LICENSE"
-  WriteUninstaller "$INSTDIR\Desinstalar.exe"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Zas.lnk" "$INSTDIR\zas.exe"
 
   !insertmacro POR_EXTENSION REGISTRAR
@@ -189,8 +189,8 @@ Section "Zas" S_ZAS
   WriteRegStr HKCU "${DESINSTALAR}" "URLInfoAbout" "https://zas.centeran.com/"
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayIcon" "$INSTDIR\zas.exe,0"
   WriteRegStr HKCU "${DESINSTALAR}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${DESINSTALAR}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
-  WriteRegStr HKCU "${DESINSTALAR}" "QuietUninstallString" '"$INSTDIR\Desinstalar.exe" /S'
+  WriteRegStr HKCU "${DESINSTALAR}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${DESINSTALAR}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${DESINSTALAR}" "NoModify" 1
   WriteRegDWORD HKCU "${DESINSTALAR}" "NoRepair" 1
   ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
@@ -258,7 +258,7 @@ Section "Uninstall"
   Delete "$INSTDIR\zas.exe"
   Delete "$INSTDIR\LICENCIAS.txt"
   Delete "$INSTDIR\LICENSE"
-  Delete "$INSTDIR\Desinstalar.exe"
+  Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   !insertmacro AVISAR_AL_EXPLORADOR
 SectionEnd

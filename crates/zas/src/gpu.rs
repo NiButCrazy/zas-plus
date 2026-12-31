@@ -828,7 +828,7 @@ impl Gpu {
         Ok(())
     }
 
-    /// Mismas piezas que `arte/zas-animado.svg`.
+    /// Mismas piezas que `assets/zas-animado.svg`.
     unsafe fn dibujar_logo(
         &mut self,
         p: Pose,
