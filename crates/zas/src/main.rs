@@ -22,6 +22,7 @@ mod clipboard;
 mod compositor;
 mod dinamico;
 mod exif_panel;
+mod extensions;
 mod gdi;
 mod gpu;
 mod idioma;

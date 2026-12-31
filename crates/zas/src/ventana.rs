@@ -224,7 +224,12 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     let mut ruta_config = None;
     let mut sin_config = false;
     let mut posicionales: Vec<PathBuf> = Vec::new();
-    let mut args = std::env::args_os().skip(1);
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let normalizados: Vec<std::ffi::OsString> = match crate::extensions::forward_args(&raw_args) {
+        Some(rutas) => rutas.into_iter().map(std::ffi::OsString::from).collect(),
+        None => raw_args,
+    };
+    let mut args = normalizados.into_iter();
     while let Some(a) = args.next() {
         match a.to_str() {
             Some("--pintor") => {

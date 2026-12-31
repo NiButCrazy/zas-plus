@@ -1,3 +1,16 @@
+## v1.6.2
+
+### 新增
+
+- 新增 `extensions` 扩展模块与 `BandiView.exe` 转发入口，兼容 Bandizip 等软件传入的 `/open -select:<压缩包>\<图片> <压缩包>` 命令行；通过 PATH 调用 `zas.exe`，未找到时提示检查环境变量。
+- 安装目录与便携包新增 `extensions\BandiView.exe`，卸载时一并清理。
+
+### 调整
+
+- 安装器在安装时将安装目录加入当前用户 PATH，卸载时精确移除并广播环境变量变更。
+- 安装与卸载元数据更新为本仓库信息，发布者改为 `NiButCrazy`，项目与更新地址指向 `zas-plus` 仓库。
+- 便携包说明文件由旧版 `LEEME.txt` 替换为最新的 `config.md` 配置文档。
+
 ## v1.6.1
 
 ### 新增

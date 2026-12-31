@@ -9,6 +9,7 @@ Unicode true
 !include "FileFunc.nsh"
 !include "WinVer.nsh"
 !include "x64.nsh"
+!include "WinMessages.nsh"
 
 !define MUI_LANGDLL_REGISTRY_ROOT "HKCU"
 !define MUI_LANGDLL_REGISTRY_KEY "Software\Zas"
@@ -33,6 +34,86 @@ VIAddVersionKey "ProductVersion" "${VERSION}"
 !define CLASES "Software\Classes"
 !define DESINSTALAR "Software\Microsoft\Windows\CurrentVersion\Uninstall\Zas"
 !define RUTAS "Software\Microsoft\Windows\CurrentVersion\App Paths\zas.exe"
+
+; 将安装目录作为独立项加入当前用户 PATH，已存在时不重复添加。
+!macro ADD_TO_USER_PATH
+  ReadRegStr $R0 HKCU "Environment" "Path"
+  StrCmp $R0 "" add_path_single
+  StrCpy $R1 ";$R0;"
+  StrCpy $R5 ";$INSTDIR;"
+  StrLen $R6 $R5
+  StrLen $R7 $R1
+  StrCpy $R3 0
+  IntOp $R8 $R7 - $R6
+  add_path_loop:
+    IntCmp $R3 $R8 add_path_check add_path_check add_path_write
+  add_path_check:
+    StrCpy $R4 $R1 $R6 $R3
+    StrCmp $R4 $R5 add_path_done
+    IntOp $R3 $R3 + 1
+    Goto add_path_loop
+  add_path_write:
+    WriteRegExpandStr HKCU "Environment" "Path" "$R0;$INSTDIR"
+    Goto add_path_broadcast
+  add_path_single:
+    WriteRegExpandStr HKCU "Environment" "Path" "$INSTDIR"
+  add_path_broadcast:
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
+    Goto add_path_done
+  add_path_done:
+!macroend
+
+; 从当前用户 PATH 中精确移除安装目录，保留其他路径项。
+!macro REMOVE_FROM_USER_PATH
+  ReadRegStr $R0 HKCU "Environment" "Path"
+  StrCmp $R0 "" remove_path_done
+  StrLen $R7 $R0
+  StrCpy $R3 0
+  StrCpy $R5 ""
+  StrCpy $R2 ""
+  StrCpy $R6 0
+  remove_path_loop:
+    IntCmp $R3 $R7 remove_path_last remove_path_char remove_path_last
+  remove_path_char:
+    StrCpy $R4 $R0 1 $R3
+    StrCmp $R4 ";" remove_path_segment
+    StrCpy $R2 "$R2$R4"
+    IntOp $R3 $R3 + 1
+    Goto remove_path_loop
+  remove_path_segment:
+    StrCmp $R2 "" remove_path_segment_skip
+    StrCmp $R2 "$INSTDIR" remove_path_segment_skip
+    StrCmp $R6 "0" remove_path_first
+    StrCpy $R5 "$R5;$R2"
+    Goto remove_path_added
+  remove_path_first:
+    StrCpy $R5 "$R2"
+  remove_path_added:
+    StrCpy $R6 1
+  remove_path_segment_skip:
+    StrCpy $R2 ""
+    IntOp $R3 $R3 + 1
+    Goto remove_path_loop
+  remove_path_last:
+    StrCmp $R2 "" remove_path_commit
+    StrCmp $R2 "$INSTDIR" remove_path_commit
+    StrCmp $R6 "0" remove_path_last_first
+    StrCpy $R5 "$R5;$R2"
+    Goto remove_path_commit
+  remove_path_last_first:
+    StrCpy $R5 "$R2"
+  remove_path_commit:
+    StrCmp $R0 $R5 remove_path_done
+    StrCmp $R5 "" remove_path_delete
+    WriteRegExpandStr HKCU "Environment" "Path" "$R5"
+    Goto remove_path_broadcast
+  remove_path_delete:
+    DeleteRegValue HKCU "Environment" "Path"
+  remove_path_broadcast:
+    SendMessage ${HWND_BROADCAST} ${WM_SETTINGCHANGE} 0 "STR:Environment" /TIMEOUT=3000
+    Goto remove_path_done
+  remove_path_done:
+!macroend
 
 ; --- Páginas -------------------------------------------------------------------------------------
 
@@ -170,6 +251,9 @@ Section "Zas" S_ZAS
   File "..\dist\zas.exe"
   File "..\dist\LICENCIAS.txt"
   File "..\LICENSE"
+  SetOutPath "$INSTDIR\extensions"
+  File "..\dist\extensions\BandiView.exe"
+  SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\Zas.lnk" "$INSTDIR\zas.exe"
 
@@ -185,8 +269,9 @@ Section "Zas" S_ZAS
 
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayName" "Zas"
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayVersion" "${VERSION}"
-  WriteRegStr HKCU "${DESINSTALAR}" "Publisher" "Centeran"
-  WriteRegStr HKCU "${DESINSTALAR}" "URLInfoAbout" "https://zas.centeran.com/"
+  WriteRegStr HKCU "${DESINSTALAR}" "Publisher" "NiButCrazy"
+  WriteRegStr HKCU "${DESINSTALAR}" "URLInfoAbout" "https://github.com/NiButCrazy/zas-plus"
+  WriteRegStr HKCU "${DESINSTALAR}" "URLUpdateInfo" "https://github.com/NiButCrazy/zas-plus/releases/latest"
   WriteRegStr HKCU "${DESINSTALAR}" "DisplayIcon" "$INSTDIR\zas.exe,0"
   WriteRegStr HKCU "${DESINSTALAR}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${DESINSTALAR}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
@@ -197,6 +282,7 @@ Section "Zas" S_ZAS
   WriteRegDWORD HKCU "${DESINSTALAR}" "EstimatedSize" $0
 
   WriteRegDWORD HKCU "Software\Zas" "EfectoApertura" 0
+  !insertmacro ADD_TO_USER_PATH
   !insertmacro AVISAR_AL_EXPLORADOR
 SectionEnd
 
@@ -247,6 +333,7 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro CERRAR_ZAS
+  !insertmacro REMOVE_FROM_USER_PATH
   !insertmacro POR_EXTENSION OLVIDAR
   DeleteRegKey HKCU "${CLASES}\Applications\zas.exe"
   DeleteRegValue HKCU "Software\RegisteredApplications" "Zas"
@@ -258,6 +345,8 @@ Section "Uninstall"
   Delete "$INSTDIR\zas.exe"
   Delete "$INSTDIR\LICENCIAS.txt"
   Delete "$INSTDIR\LICENSE"
+  Delete "$INSTDIR\extensions\BandiView.exe"
+  RMDir "$INSTDIR\extensions"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   !insertmacro AVISAR_AL_EXPLORADOR

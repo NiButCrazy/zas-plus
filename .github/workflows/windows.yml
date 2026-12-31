@@ -53,16 +53,20 @@ jobs:
           $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
           if (-not $version) { throw "Version not found in Cargo.toml" }
           New-Item -ItemType Directory -Force dist | Out-Null
+          New-Item -ItemType Directory -Force dist/extensions | Out-Null
           Remove-Item "dist/Zas-Plus-Setup-*.exe", "dist/Zas-Plus-portable-*.zip" -ErrorAction SilentlyContinue
           Copy-Item target/release/zas.exe dist/zas.exe -Force
           Copy-Item target/release/medidor.exe dist/medidor.exe -Force
+          Copy-Item target/release/BandiView.exe dist/extensions/BandiView.exe -Force
           python tools/licencias.py zas x86_64-pc-windows-msvc dist/LICENCIAS.txt
           & "C:\Program Files (x86)\NSIS\makensis.exe" -V2 -WX "-DVERSION=$version" installer/installer.nsi
           $stage = Join-Path $env:RUNNER_TEMP "zas-plus-portable"
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           $folder = Join-Path $stage "Zas-$version"
           New-Item -ItemType Directory -Force $folder | Out-Null
-          Copy-Item dist/zas.exe, dist/medidor.exe, dist/LICENCIAS.txt, LICENSE, docs/LEEME.txt $folder -Force
+          New-Item -ItemType Directory -Force "$folder/extensions" | Out-Null
+          Copy-Item dist/zas.exe, dist/medidor.exe, dist/LICENCIAS.txt, LICENSE, docs/config.md $folder -Force
+          Copy-Item dist/extensions/BandiView.exe "$folder/extensions/BandiView.exe" -Force
           $zip = "dist/Zas-Plus-portable-$version.zip"
           if (Test-Path $zip) { Remove-Item $zip -Force }
           Compress-Archive -Path $folder -DestinationPath $zip

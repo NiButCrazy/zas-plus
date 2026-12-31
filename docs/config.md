@@ -191,3 +191,15 @@ ENTER open_welcome
 | `--reset` | 恢复默认配置模板、删除注册表窗口状态并退出 | `zas.exe --reset` |
 
 `--efecto`、`--pintor`、`--tiempos`、`--demora-gpu` 是启动性能测量和调试参数，普通使用无需配置。
+
+## 与其他软件集成
+
+发布包与安装目录中的 `extensions\BandiView.exe` 是命令行转发入口，可用于 Bandizip 等会按 BandiView 格式调用外部查看器的软件。它会从当前用户环境变量 `PATH` 中查找并调用 `zas.exe`；未找到时会提示检查 PATH。
+
+它会原样转发以下参数：
+
+```text
+BandiView.exe /open -p: -cp:1 -select:<压缩包路径>\<包内图片路径> <压缩包路径>
+```
+
+Zas 会忽略 `-p:`、`-cp:1` 等无关选项，将 `-select:` 拆成压缩包路径与包内图片路径，并以文件夹模式打开；如果只传入压缩包路径，则以整包模式打开。该兼容逻辑集中在 `crates/zas/src/extensions/bandiview.rs`，后续其他软件的集成解析也放在 `extensions` 模块中。
