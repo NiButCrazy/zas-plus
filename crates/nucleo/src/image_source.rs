@@ -46,9 +46,11 @@ impl ImageSource {
         }
     }
 
-    /// 标题栏显示文本：默认普通文件显示文件名，压缩包图片显示“压缩包名称 > 图片名称”；
-    /// 完整路径模式下显示绝对路径，压缩包条目使用“压缩包完整路径 > 包内条目路径”。
-    pub fn display_path(&self, full_path: bool) -> String {
+    /// 标题栏显示文本：
+    /// - 普通文件默认显示文件名；开启父目录名称后显示“父目录名称 > 文件名”；
+    /// - 压缩包图片显示“压缩包名称 > 图片名称”；
+    /// - 完整路径模式下显示绝对路径，压缩包条目使用“压缩包完整路径 > 包内条目路径”。
+    pub fn display_path(&self, full_path: bool, show_parent_folder: bool) -> String {
         let absolute = |path: &Path| {
             std::path::absolute(path)
                 .unwrap_or_else(|_| path.to_path_buf())
@@ -56,7 +58,15 @@ impl ImageSource {
                 .into_owned()
         };
         match (self, full_path) {
-            (Self::File(_), false) => self.file_name(),
+            (Self::File(path), false) => {
+                if show_parent_folder
+                    && let Some(parent) = path.parent().and_then(Path::file_name)
+                {
+                    format!("{} > {}", parent.to_string_lossy(), self.file_name())
+                } else {
+                    self.file_name()
+                }
+            }
             (Self::File(path), true) => absolute(path),
             (Self::Zip { archive, entry }, false) => {
                 let archive_name = archive
@@ -113,19 +123,32 @@ mod tests {
     #[test]
     fn title_shows_file_name_by_default() {
         let file = ImageSource::from_file(r"C:\pics\demo.png");
-        assert_eq!(file.display_path(false), "demo.png");
-        assert_eq!(file.display_path(true), r"C:\pics\demo.png");
+        assert_eq!(file.display_path(false, false), "demo.png");
+        assert_eq!(file.display_path(true, false), r"C:\pics\demo.png");
+    }
+
+    #[test]
+    fn title_shows_parent_folder_when_enabled() {
+        let file = ImageSource::from_file(r"C:\pics\demo.png");
+        assert_eq!(file.display_path(false, true), "pics > demo.png");
+        assert_eq!(file.display_path(true, true), r"C:\pics\demo.png");
+        let root = ImageSource::from_file(r"C:\demo.png");
+        assert_eq!(root.display_path(false, true), "demo.png");
     }
 
     #[test]
     fn title_shows_archive_and_entry_paths() {
         let zip = ImageSource::from_zip(r"C:\mods\ExtendedAE-1.20-1.4.17-forge.jar", "logo.png");
         assert_eq!(
-            zip.display_path(false),
+            zip.display_path(false, false),
             "ExtendedAE-1.20-1.4.17-forge.jar > logo.png"
         );
         assert_eq!(
-            zip.display_path(true),
+            zip.display_path(false, true),
+            "ExtendedAE-1.20-1.4.17-forge.jar > logo.png"
+        );
+        assert_eq!(
+            zip.display_path(true, false),
             r"C:\mods\ExtendedAE-1.20-1.4.17-forge.jar > logo.png"
         );
     }

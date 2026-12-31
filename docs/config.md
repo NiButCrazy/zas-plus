@@ -32,6 +32,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 | `titleless` | `false` | `true` / `false` | 启动时去掉标题栏，保留系统边框和原生缩放 | `titleless = true` |
 | `show_title_app_name` | `false` | `true` / `false` | 标题栏文件名后是否显示 ` - Zas` | `show_title_app_name = true` |
 | `title_full_path` | `false` | `true` / `false` | 标题栏是否显示完整路径；默认只显示文件名，右键菜单或快捷键可临时切换 | `title_full_path = true` |
+| `show_parent_folder` | `false` | `true` / `false` | 普通图片标题是否显示父目录名称，格式为 `父目录名称 > 文件名`；完整路径模式下不生效，压缩包图片保持 `压缩包名称 > 图片名称` | `show_parent_folder = true` |
 | `loop_gallery` | `false` | `true` / `false` | 图片列表首尾是否循环；右键菜单可临时切换 | `loop_gallery = true` |
 | `repeat_animation` | `"auto"` | `"auto"`、`"always"`、`"once"` | 动图 / SVG 动画重复策略；右键菜单可临时切换 | `repeat_animation = "once"` |
 | `menu_theme` | `"auto"` | `"auto"`、`"light"`、`"dark"` | 右键菜单主题；`auto` 跟随系统深浅色 | `menu_theme = "dark"` |
@@ -49,7 +50,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 - 启动提示会区分错误类型：`config.toml` 读取/语法错误会整份回退默认，字段值或类型无效只回退对应字段；`input.toml` 只忽略无效行，其余绑定继续生效。
 - 存在配置或快捷键错误时，右上角会自动打开“配置错误”面板记录具体字段、行号和原因，右键菜单可随时重新显示或隐藏。
 - `titleless` 也可用快捷键 `B`（默认）在当前会话临时切换。
-- 标题栏默认只显示文件名；开启完整路径模式后显示绝对路径。压缩包内图片在普通模式下显示为 `压缩包名称 > 图片名称`，完整路径模式下显示为 `压缩包完整路径 > 包内条目路径`；右键菜单“显示完整路径”或快捷键 `P`（默认）可临时切换当前会话状态，不会写回 `config.toml`。
+- 标题栏默认只显示文件名；开启 `show_parent_folder` 后普通图片显示为 `父目录名称 > 图片名称`（例如 `pics > demo.png`），压缩包图片仍为 `压缩包名称 > 图片名称`。开启完整路径模式后显示绝对路径，压缩包内图片显示为 `压缩包完整路径 > 包内条目路径`；右键菜单“显示完整路径”或快捷键 `P`（默认）可临时切换当前会话状态，不会写回 `config.toml`。
 - 右键菜单中显示的快捷键提示会跟随当前 `input.toml` 的实际生效绑定；改绑、覆盖或删除绑定后会自动变化，没有绑定时不显示快捷键。
 - 支持直接查看 `ZIP`、`CBZ`、`JAR`、`ZIPX` 压缩包内的图片；单个压缩包参数默认打开第一张可识别图片并整包浏览，传入 `压缩包路径 包内路径` 时打开指定图片并默认浏览其所在目录，可在右键菜单切换“整包浏览”。
 - `auto_zoom_threshold` 自动放大仍受最大缩放比例和窗口可显示范围限制。
@@ -67,6 +68,7 @@ auto_zoom_threshold = 512
 titleless = false
 show_title_app_name = false
 title_full_path = false
+show_parent_folder = false
 loop_gallery = false
 repeat_animation = "auto"
 menu_theme = "auto"

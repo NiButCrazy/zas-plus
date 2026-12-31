@@ -336,6 +336,22 @@ mod pruebas {
     }
 
     #[test]
+    fn primera_imagen_zip_respeta_orden_natural() {
+        let zip = crear_zip("primera");
+        let normal = SortSpec::for_mode(SortMode::Default, false);
+        assert_eq!(
+            Galeria::first_zip_entry(&zip, &normal).as_deref(),
+            Some("otra/c.webp")
+        );
+        let invertido = SortSpec::for_mode(SortMode::Default, true);
+        assert_eq!(
+            Galeria::first_zip_entry(&zip, &invertido).as_deref(),
+            Some("sub/b.PNG")
+        );
+        std::fs::remove_file(zip).unwrap();
+    }
+
+    #[test]
     fn reutiliza_y_invalida_cache_del_archivo() {
         let zip = crear_zip("cache");
         assert!(list_images(&zip).is_ok());

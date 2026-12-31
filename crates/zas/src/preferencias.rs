@@ -127,6 +127,8 @@ pub struct Config {
     pub show_title_app_name: bool,
     /// 标题栏是否默认显示完整路径，默认只显示文件名。
     pub title_full_path: bool,
+    /// 普通图片标题是否显示父目录名称，默认关闭。
+    pub show_parent_folder: bool,
     /// 是否循环查看图片列表，默认不循环。
     pub loop_gallery: bool,
     /// 是否只允许运行一个 Zas 实例，默认开启。
@@ -156,6 +158,7 @@ impl Default for Config {
             titleless: false,
             show_title_app_name: false,
             title_full_path: false,
+            show_parent_folder: false,
             loop_gallery: false,
             single_instance: true,
             repeat_animation: RepeatAnimation::Auto,
@@ -288,7 +291,7 @@ fn parsear(texto: &str) -> Result<Config, String> {
     parsear_detallado(texto).map(|(config, _)| config)
 }
 
-const CLAVES_CONFIG: [&str; 16] = [
+const CLAVES_CONFIG: [&str; 17] = [
     "language",
     "open_mode",
     "opening_effect",
@@ -298,6 +301,7 @@ const CLAVES_CONFIG: [&str; 16] = [
     "titleless",
     "show_title_app_name",
     "title_full_path",
+    "show_parent_folder",
     "loop_gallery",
     "single_instance",
     "repeat_animation",
@@ -372,6 +376,11 @@ fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
     }
     if let Some(v) = leer_booleano(&tabla, "title_full_path", "title_full_path", &mut errores) {
         c.title_full_path = v;
+    }
+    if let Some(v) =
+        leer_booleano(&tabla, "show_parent_folder", "show_parent_folder", &mut errores)
+    {
+        c.show_parent_folder = v;
     }
     if let Some(v) = leer_booleano(&tabla, "loop_gallery", "loop_gallery", &mut errores) {
         c.loop_gallery = v;
@@ -596,6 +605,11 @@ pub fn title_full_path() -> bool {
     config().title_full_path
 }
 
+/// 普通图片标题是否显示父目录名称。
+pub fn show_parent_folder() -> bool {
+    config().show_parent_folder
+}
+
 /// 是否循环查看图片列表。
 pub fn loop_gallery() -> bool {
     config().loop_gallery
@@ -776,6 +790,7 @@ mod pruebas {
             titleless = true
             show_title_app_name = true
             title_full_path = true
+            show_parent_folder = true
             loop_gallery = true
             single_instance = false
             repeat_animation = "once"
@@ -798,6 +813,7 @@ mod pruebas {
         assert!(c.titleless);
         assert!(c.show_title_app_name);
         assert!(c.title_full_path);
+        assert!(c.show_parent_folder);
         assert!(c.loop_gallery);
         assert!(!c.single_instance);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
@@ -883,6 +899,7 @@ mod pruebas {
     #[test]
     fn la_documentacion_incluye_las_opciones_nuevas() {
         assert!(DOCUMENTACION_CONFIG.contains("title_full_path"));
+        assert!(DOCUMENTACION_CONFIG.contains("show_parent_folder"));
         assert!(DOCUMENTACION_CONFIG.contains("toggle_title_full_path"));
         assert!(DOCUMENTACION_CONFIG.contains("open_config_docs"));
         assert!(PLANTILLA_INPUT.contains("P toggle_title_full_path"));

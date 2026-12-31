@@ -258,10 +258,16 @@ fn leer_opciones(cursor: POINT) -> Opciones {
     if medicion {
         preferencias::iniciar(None, true);
         keymap::iniciar(None, true);
+        if posicionales.len() == 1 {
+            ajustar_primera_imagen_zip(&mut o);
+        }
         return o; // como recién instalado, salvo lo que se quiera medir
     }
     preferencias::iniciar(ruta_config.as_deref(), sin_config);
     keymap::iniciar(ruta_config.as_deref(), sin_config);
+    if posicionales.len() == 1 {
+        ajustar_primera_imagen_zip(&mut o);
+    }
     o.en_ventana = preferencias::abrir_en_ventana();
     o.aspecto = preferencias::aspecto();
     let dura = efecto.or_else(|| preferencias::efecto().then_some(apertura::DURACION));
@@ -271,6 +277,19 @@ fn leer_opciones(cursor: POINT) -> Opciones {
 
 fn milisegundos(argumento: Option<std::ffi::OsString>) -> Duration {
     Duration::from_millis(argumento.and_then(|v| v.to_str()?.parse().ok()).unwrap_or(0))
+}
+
+/// 仅传入压缩包时，按当前配置的排序方式选择首张图片。
+fn ajustar_primera_imagen_zip(o: &mut Opciones) {
+    let Some(ImageSource::Zip { archive, entry }) = o.foto.as_mut() else { return };
+    let modo = match preferencias::sort_mode() {
+        zas_nucleo::SortMode::Explorer => zas_nucleo::SortMode::Default,
+        otro => otro,
+    };
+    let spec = zas_nucleo::SortSpec::for_mode(modo, preferencias::sort_reverse());
+    if let Some(primera) = zas_nucleo::Galeria::first_zip_entry(archive, &spec) {
+        *entry = primera;
+    }
 }
 
 /// La pantalla donde se hizo doble clic y el punto exacto.
@@ -726,8 +745,19 @@ extern "system" fn procedimiento(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_DROPFILES => {
             if let Some(ruta) = dinamico::archivo_soltado(wp.0 as _) {
-                let source = zip_source::source_from_path(&ruta);
+                let mut source = zip_source::source_from_path(&ruta);
                 let scope = if source.is_zip() {
+                    let modo = match preferencias::sort_mode() {
+                        zas_nucleo::SortMode::Explorer => zas_nucleo::SortMode::Default,
+                        otro => otro,
+                    };
+                    let spec =
+                        zas_nucleo::SortSpec::for_mode(modo, preferencias::sort_reverse());
+                    if let ImageSource::Zip { archive, entry } = &mut source
+                        && let Some(primera) = zas_nucleo::Galeria::first_zip_entry(archive, &spec)
+                    {
+                        *entry = primera;
+                    }
                     ArchiveScope::Archive
                 } else {
                     ArchiveScope::Folder
@@ -1430,7 +1460,7 @@ fn abrir_en_navegador(hwnd: HWND, url: &str) {
 }
 
 pub fn titular(hwnd: HWND, source: &ImageSource, full_path: bool) {
-    let nombre = source.display_path(full_path);
+    let nombre = source.display_path(full_path, preferencias::show_parent_folder());
     let titulo = if preferencias::show_title_app_name() {
         format!("{nombre} - Zas")
     } else {

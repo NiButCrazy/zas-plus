@@ -109,6 +109,18 @@ impl Galeria {
         Self::with_zip_scope(ruta, ArchiveScope::Folder)
     }
 
+    /// 按指定排序条件返回压缩包内排序后的第一张图片。
+    /// 仅传入压缩包路径时，用它作为默认首张图片，保证与图库展示顺序一致。
+    pub fn first_zip_entry(archivo: &Path, sort_spec: &SortSpec) -> Option<String> {
+        let lista = crate::zip_source::list_images(archivo).ok()?;
+        let primera = lista.first()?.name.clone();
+        let galeria = Self::from_zip_with_sort(archivo, &primera, ArchiveScope::Archive, sort_spec);
+        galeria.sources().iter().find_map(|source| match source {
+            ImageSource::Zip { entry, .. } => Some(entry.clone()),
+            ImageSource::File(_) => None,
+        })
+    }
+
     /// 以指定 ZIP 浏览范围创建只含当前图片的占位图库。
     pub fn with_zip_scope(ruta: impl Into<ImageSource>, scope: ArchiveScope) -> Self {
         let source = ruta.into();
