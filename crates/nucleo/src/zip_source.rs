@@ -24,6 +24,7 @@ pub struct ZipEntry {
 struct CacheItem {
     huella: Option<(SystemTime, u64)>,
     entradas: Arc<Vec<ZipEntry>>,
+    archive: Arc<Mutex<zip::ZipArchive<std::fs::File>>>,
 }
 
 fn cache() -> &'static Mutex<HashMap<PathBuf, CacheItem>> {
@@ -103,9 +104,20 @@ fn has_zip_extension(archivo: &Path) -> bool {
         || ext.eq_ignore_ascii_case("zipx")
 }
 
+fn has_image_extension(archivo: &Path) -> bool {
+    archivo
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|ext| crate::EXTENSIONES.iter().any(|x| ext.eq_ignore_ascii_case(x)))
+}
+
 /// 将单个路径解析为打开来源；ZIP 容器默认选中第一张可识别图片。
 pub fn source_from_path(path: &Path) -> ImageSource {
     let absoluto = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    // 普通图片走无额外文件 I/O 的快路径，避免冷启动时探测 ZIP 中央目录。
+    if has_image_extension(&absoluto) {
+        return ImageSource::File(absoluto);
+    }
     if std::fs::metadata(&absoluto).is_ok_and(|m| m.is_file())
         && (has_zip_extension(&absoluto) || is_zip_archive(&absoluto))
         && let Ok(lista) = list_images(&absoluto)
@@ -144,14 +156,16 @@ pub fn source_from_args(posicionales: &[PathBuf]) -> Option<(ImageSource, Archiv
     Some((source, scope))
 }
 
-/// 枚举压缩包内所有图片条目，并缓存中央目录结果。
-pub fn list_images(archivo: &Path) -> Result<Arc<Vec<ZipEntry>>, Error> {
+/// 打开并缓存已解析的 ZIP 中央目录；文件指纹变化时重新解析。
+fn open_archive(
+    archivo: &Path,
+) -> Result<(Arc<Vec<ZipEntry>>, Arc<Mutex<zip::ZipArchive<std::fs::File>>>), Error> {
     let huella = archive_fingerprint(archivo);
     if let Ok(cache) = cache().lock()
         && let Some(item) = cache.get(archivo)
         && item.huella == huella
     {
-        return Ok(item.entradas.clone());
+        return Ok((item.entradas.clone(), item.archive.clone()));
     }
     let file = std::fs::File::open(archivo).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => Error::NoEsta,
@@ -172,18 +186,34 @@ pub fn list_images(archivo: &Path) -> Result<Arc<Vec<ZipEntry>>, Error> {
         let modified = item.last_modified().and_then(convert_date);
         entradas.push(ZipEntry { name, size: item.size(), modified });
     }
-    drop(zip);
     let entradas = Arc::new(entradas);
+    let archive = Arc::new(Mutex::new(zip));
     if let Ok(mut cache) = cache().lock() {
-        cache.insert(archivo.to_path_buf(), CacheItem { huella, entradas: entradas.clone() });
+        cache.insert(
+            archivo.to_path_buf(),
+            CacheItem { huella, entradas: entradas.clone(), archive: archive.clone() },
+        );
     }
-    Ok(entradas)
+    Ok((entradas, archive))
+}
+
+/// 枚举压缩包内所有图片条目，并缓存中央目录结果。
+pub fn list_images(archivo: &Path) -> Result<Arc<Vec<ZipEntry>>, Error> {
+    open_archive(archivo).map(|(entradas, _)| entradas)
+}
+
+fn lock_archive<'a>(
+    archive: &'a Mutex<zip::ZipArchive<std::fs::File>>,
+) -> Result<std::sync::MutexGuard<'a, zip::ZipArchive<std::fs::File>>, Error> {
+    archive
+        .lock()
+        .map_err(|_| Error::Lectura("ZIP 缓存锁异常".to_string()))
 }
 
 /// 查询单个条目的未压缩大小与修改时间。
 pub fn entry_metadata(archivo: &Path, entrada: &str) -> Option<(u64, Option<SystemTime>)> {
-    let file = std::fs::File::open(archivo).ok()?;
-    let mut zip = zip::ZipArchive::new(file).ok()?;
+    let (_, archive) = open_archive(archivo).ok()?;
+    let mut zip = lock_archive(&archive).ok()?;
     let entry = find_entry(&mut zip, &normalize_entry(entrada))?;
     Some((entry.size(), entry.last_modified().and_then(convert_date)))
 }
@@ -208,32 +238,32 @@ fn find_entry<'a, R: Read + std::io::Seek>(
     zip.by_index(i).ok()
 }
 
-/// 读取并解压单个 ZIP 条目到内存。
+/// 读取并解压单个 ZIP 条目到内存，复用已缓存的中央目录。
 pub fn read_entry(
     archivo: &Path,
     entrada: &str,
     permiso: Permiso,
 ) -> Result<Vec<u8>, Error> {
-    let file = std::fs::File::open(archivo).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => Error::NoEsta,
-        std::io::ErrorKind::PermissionDenied => Error::SinPermiso,
-        _ => Error::Lectura(e.to_string()),
-    })?;
-    let mut zip = zip::ZipArchive::new(file).map_err(error_zip)?;
+    let (_, archive) = open_archive(archivo)?;
     let normalizada = normalize_entry(entrada);
-    let mut item = find_entry(&mut zip, &normalizada).ok_or(Error::NoEsta)?;
-    if item.encrypted() {
+    let (encrypted, size) = {
+        let mut zip = lock_archive(&archive)?;
+        let item = find_entry(&mut zip, &normalizada).ok_or(Error::NoEsta)?;
+        (item.encrypted(), item.size())
+    };
+    if encrypted {
         return Err(Error::Lectura("不支持加密的 ZIP 条目".to_string()));
     }
-    let largo = item.size();
-    if largo > MAX_ARCHIVO {
+    if size > MAX_ARCHIVO {
         return Err(Error::Danada);
     }
-    if !permiso(Paso::Leer(largo as usize)) {
+    if !permiso(Paso::Leer(size as usize)) {
         return Err(Error::Cancelada);
     }
+    let mut zip = lock_archive(&archive)?;
+    let mut item = find_entry(&mut zip, &normalizada).ok_or(Error::NoEsta)?;
     let mut datos = Vec::new();
-    datos.try_reserve_exact(largo as usize).map_err(|e| Error::Lectura(e.to_string()))?;
+    datos.try_reserve_exact(size as usize).map_err(|e| Error::Lectura(e.to_string()))?;
     item.by_ref()
         .take(MAX_ARCHIVO.saturating_add(1))
         .read_to_end(&mut datos)
@@ -302,6 +332,26 @@ mod pruebas {
                 ArchiveScope::Archive,
             ))
         );
+        std::fs::remove_file(zip).unwrap();
+    }
+
+    #[test]
+    fn reutiliza_y_invalida_cache_del_archivo() {
+        let zip = crear_zip("cache");
+        assert!(list_images(&zip).is_ok());
+        assert_eq!(entry_metadata(&zip, "sub/a.jpg").unwrap().0, 3);
+        assert_eq!(read_entry(&zip, "sub/a.jpg", &|_| true).unwrap(), b"uno");
+
+        // 替换压缩包后指纹变化，应重新解析中央目录并读到新内容。
+        std::fs::remove_file(&zip).unwrap();
+        let file = std::fs::File::create(&zip).unwrap();
+        let mut writer = zip::ZipWriter::new(file);
+        writer.start_file("sub/a.jpg", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"contenido-nuevo").unwrap();
+        writer.finish().unwrap();
+
+        assert_eq!(read_entry(&zip, "sub/a.jpg", &|_| true).unwrap(), b"contenido-nuevo");
+        assert_eq!(entry_metadata(&zip, "sub/a.jpg").unwrap().0, 15);
         std::fs::remove_file(zip).unwrap();
     }
 
