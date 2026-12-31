@@ -1210,6 +1210,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         sort_mode,
         sort_reverse,
         info_panel,
+        title_full_path,
         has_config_errors,
         config_errors_visible,
         is_zip,
@@ -1224,6 +1225,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
             a.sort_mode(),
             a.sort_reverse(),
             a.info_visible(),
+            a.title_full_path(),
             a.has_config_errors(),
             a.config_errors_visible(),
             a.zip_mode().is_some(),
@@ -1240,6 +1242,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         sort_mode,
         sort_reverse,
         info_panel,
+        title_full_path,
         has_config_errors,
         config_errors_visible,
         aspecto,
@@ -1257,6 +1260,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::SortMode(mode)) => _ = con_app(|a| a.set_sort_mode(mode)),
         Some(Accion::SortReverse) => _ = con_app(App::toggle_sort_reverse),
         Some(Accion::InfoPanel) => _ = con_app(App::toggle_info_panel),
+        Some(Accion::TitleFullPath) => _ = con_app(App::toggle_title_full_path),
         Some(Accion::ErroresConfig) => _ = con_app(App::toggle_config_errors_panel),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });
@@ -1269,16 +1273,18 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         }
         Some(Accion::AlphaMode(mode)) => _ = con_app(|a| a.cambiar_alpha_mode(mode)),
         Some(Accion::Idioma(i)) => cambiar_idioma(i),
-        Some(Accion::Configuracion) => {
-            let abierto = preferencias::archivo_para_editar()
-                .ok_or(())
-                .and_then(|ruta| dinamico::abrir_archivo(hwnd, &ruta).map_err(|_| ()));
-            if abierto.is_err() {
-                con_app(|a| {
-                    a.rotular(textos().sin_configuracion.into());
-                    a.pintar();
-                });
-            }
+        Some(Accion::OpenConfig) => {
+            intentar_abrir(hwnd, preferencias::archivo_para_editar(), textos().sin_configuracion);
+        }
+        Some(Accion::OpenInputConfig) => {
+            intentar_abrir(hwnd, keymap::archivo_para_editar(), textos().sin_configuracion);
+        }
+        Some(Accion::OpenConfigDir) => {
+            intentar_abrir(hwnd, preferencias::directorio_para_abrir(), textos().sin_configuracion);
+        }
+        Some(Accion::OpenConfigDocs) => {
+            let ruta = preferencias::generar_documentacion_configuracion().ok();
+            intentar_abrir(hwnd, ruta, textos().config_docs_failed);
         }
         Some(Accion::Cerrar) => destruir(hwnd),
         // Se conecta el navegador, y solo si se pide: Zas nunca usa la red.
@@ -1399,8 +1405,20 @@ pub fn temporizar(hwnd: HWND, cual: usize, en: Duration) {
     unsafe { SetTimer(Some(hwnd), cual, en.as_millis() as u32, None) };
 }
 
-pub fn titular(hwnd: HWND, source: &ImageSource) {
-    let nombre = source.file_name();
+fn intentar_abrir(hwnd: HWND, ruta: Option<std::path::PathBuf>, error: &'static str) {
+    let abierto = ruta
+        .ok_or(())
+        .and_then(|ruta| dinamico::abrir_archivo(hwnd, &ruta).map_err(|_| ()));
+    if abierto.is_err() {
+        con_app(|a| {
+            a.rotular(error.into());
+            a.pintar();
+        });
+    }
+}
+
+pub fn titular(hwnd: HWND, source: &ImageSource, full_path: bool) {
+    let nombre = source.display_path(full_path);
     let titulo = if preferencias::show_title_app_name() {
         format!("{nombre} - Zas")
     } else {

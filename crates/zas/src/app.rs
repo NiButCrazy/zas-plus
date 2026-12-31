@@ -120,6 +120,8 @@ pub struct App {
     sort_mode: SortMode,
     /// 当前会话是否倒序显示图片列表（右键菜单临时切换，启动时来自配置）。
     sort_reverse: bool,
+    /// 当前会话标题栏是否显示完整路径（右键菜单或快捷键临时切换）。
+    title_full_path: bool,
     /// 后台重排请求编号：只接受最新一次请求的结果。
     sort_request: u64,
     /// 视口按钮与 Toast 叠加层。
@@ -198,6 +200,7 @@ impl App {
             loop_gallery: preferencias::loop_gallery(),
             sort_mode: preferencias::sort_mode(),
             sort_reverse: preferencias::sort_reverse(),
+            title_full_path: preferencias::title_full_path(),
             sort_request: 0,
             overlay: ViewportOverlay::new(),
             info_panel: ExifPanel::new(),
@@ -369,7 +372,7 @@ impl App {
     fn pedir(&mut self) {
         let Some(g) = &self.galeria else { return };
         // 提前显示文件名，避免解码较慢时窗口先出现却没有标题。
-        ventana::titular(self.hwnd, g.actual());
+        ventana::titular(self.hwnd, g.actual(), self.title_full_path);
         self.encargar();
         self.esperando = Some(Instant::now());
         self.error = None;
@@ -448,7 +451,7 @@ impl App {
                         foto.original,
                         preferencias::auto_zoom_threshold() as f64,
                     );
-                    ventana::titular(self.hwnd, &ruta);
+                    ventana::titular(self.hwnd, &ruta, self.title_full_path);
                 }
                 // Si solo cambió el tamaño de la ventana, la versión completa sigue sirviendo.
                 let completa = match self.mostrada.take() {
@@ -481,7 +484,7 @@ impl App {
                 self.error = Some((no_se_pudo_abrir(ruta, &e), e));
                 self.mostrada = None;
                 self.animations.reset();
-                ventana::titular(self.hwnd, ruta);
+                ventana::titular(self.hwnd, ruta, self.title_full_path);
                 self.refresh_info_panel();
             }
         }
@@ -773,6 +776,18 @@ impl App {
 
     pub fn loop_gallery(&self) -> bool {
         self.loop_gallery
+    }
+
+    pub fn title_full_path(&self) -> bool {
+        self.title_full_path
+    }
+
+    /// 当前会话切换标题栏文件名与完整路径，并立即刷新窗口标题。
+    pub fn toggle_title_full_path(&mut self) {
+        self.title_full_path = !self.title_full_path;
+        if let Some(source) = self.current_source().cloned() {
+            ventana::titular(self.hwnd, &source, self.title_full_path);
+        }
     }
 
     pub fn toggle_gallery_loop(&mut self) {

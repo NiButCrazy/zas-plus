@@ -46,6 +46,30 @@ impl ImageSource {
         }
     }
 
+    /// 标题栏显示文本：默认普通文件显示文件名，压缩包图片显示“压缩包名称 > 图片名称”；
+    /// 完整路径模式下显示绝对路径，压缩包条目使用“压缩包完整路径 > 包内条目路径”。
+    pub fn display_path(&self, full_path: bool) -> String {
+        let absolute = |path: &Path| {
+            std::path::absolute(path)
+                .unwrap_or_else(|_| path.to_path_buf())
+                .to_string_lossy()
+                .into_owned()
+        };
+        match (self, full_path) {
+            (Self::File(_), false) => self.file_name(),
+            (Self::File(path), true) => absolute(path),
+            (Self::Zip { archive, entry }, false) => {
+                let archive_name = archive
+                    .file_name()
+                    .unwrap_or(archive.as_os_str())
+                    .to_string_lossy();
+                let image_name = entry.rsplit('/').next().unwrap_or(entry);
+                format!("{archive_name} > {image_name}")
+            }
+            (Self::Zip { archive, entry }, true) => format!("{} > {entry}", absolute(archive)),
+        }
+    }
+
     /// 不带点号的扩展名。
     pub fn extension(&self) -> Option<String> {
         let name = self.file_name();
@@ -81,3 +105,29 @@ impl From<&Path> for ImageSource {
         Self::File(path.to_path_buf())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn title_shows_file_name_by_default() {
+        let file = ImageSource::from_file(r"C:\pics\demo.png");
+        assert_eq!(file.display_path(false), "demo.png");
+        assert_eq!(file.display_path(true), r"C:\pics\demo.png");
+    }
+
+    #[test]
+    fn title_shows_archive_and_entry_paths() {
+        let zip = ImageSource::from_zip(r"C:\mods\ExtendedAE-1.20-1.4.17-forge.jar", "logo.png");
+        assert_eq!(
+            zip.display_path(false),
+            "ExtendedAE-1.20-1.4.17-forge.jar > logo.png"
+        );
+        assert_eq!(
+            zip.display_path(true),
+            r"C:\mods\ExtendedAE-1.20-1.4.17-forge.jar > logo.png"
+        );
+    }
+}
+

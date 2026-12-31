@@ -34,7 +34,9 @@ pub enum Action {
     OpenConfig,
     OpenInputConfig,
     OpenConfigDir,
+    OpenConfigDocs,
     OpenInstallDir,
+    ToggleTitleFullPath,
 }
 
 /// 规范化后的按键，不包含修饰键。
@@ -452,7 +454,9 @@ fn parse_action(name: &str, arg: Option<&str>) -> Result<Action, String> {
         "open_config" => no_arg(Action::OpenConfig),
         "open_input_config" => no_arg(Action::OpenInputConfig),
         "open_config_dir" => no_arg(Action::OpenConfigDir),
+        "open_config_docs" => no_arg(Action::OpenConfigDocs),
         "open_install_dir" => no_arg(Action::OpenInstallDir),
+        "toggle_title_full_path" => no_arg(Action::ToggleTitleFullPath),
         _ => Err(format!("未知函数 {name}")),
     }
 }
@@ -500,6 +504,7 @@ mod pruebas {
         assert_eq!(parsed.keymap.find(&key("ESC")), Some(Action::Quit));
         assert_eq!(parsed.keymap.find(&key("Ctrl+O")), Some(Action::Open));
         assert_eq!(parsed.keymap.find(&key("B")), Some(Action::ToggleTitleless));
+        assert_eq!(parsed.keymap.find(&key("P")), Some(Action::ToggleTitleFullPath));
         assert_eq!(parsed.keymap.find(&key("Ctrl+C")), Some(Action::CopyFile));
         assert_eq!(parsed.keymap.find(&key("RIGHT")), Some(Action::Move(1)));
         assert_eq!(parsed.keymap.find(&key("LEFT")), Some(Action::Move(-1)));
@@ -556,7 +561,7 @@ mod pruebas {
     #[test]
     fn acepta_comandos_de_configuracion() {
         let parsed = parse(
-            "Ctrl+Alt+C open_config\nCtrl+Alt+I open_input_config\nCtrl+Alt+D open_config_dir\nCtrl+Alt+P open_install_dir\n",
+            "Ctrl+Alt+C open_config\nCtrl+Alt+I open_input_config\nCtrl+Alt+D open_config_dir\nCtrl+Alt+X open_config_docs\nCtrl+Alt+P open_install_dir\nCtrl+Alt+T toggle_title_full_path\n",
         );
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         assert_eq!(
@@ -572,8 +577,16 @@ mod pruebas {
             Some(Action::OpenConfigDir)
         );
         assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+X").unwrap()),
+            Some(Action::OpenConfigDocs)
+        );
+        assert_eq!(
             parsed.keymap.find(&parse_chord("Ctrl+Alt+P").unwrap()),
             Some(Action::OpenInstallDir)
+        );
+        assert_eq!(
+            parsed.keymap.find(&parse_chord("Ctrl+Alt+T").unwrap()),
+            Some(Action::ToggleTitleFullPath)
         );
     }
 

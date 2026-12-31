@@ -20,12 +20,16 @@ pub enum Accion {
     SortMode(SortMode),
     SortReverse,
     InfoPanel,
+    TitleFullPath,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
     AlphaMode(AlphaMode),
     Idioma(Idioma),
-    Configuracion,
+    OpenConfig,
+    OpenInputConfig,
+    OpenConfigDir,
+    OpenConfigDocs,
     ErroresConfig,
     Cerrar,
     VerSiHayNueva,
@@ -49,6 +53,8 @@ pub struct Estado {
     pub sort_reverse: bool,
     /// 图片信息面板是否显示。
     pub info_panel: bool,
+    /// 标题栏是否显示完整路径。
+    pub title_full_path: bool,
     /// 是否存在配置或快捷键错误。
     pub has_config_errors: bool,
     /// 配置错误面板是否显示。
@@ -131,6 +137,7 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
         separate_in(s)?;
         renglon(s, t.sort_reverse, e.sort_reverse, Accion::SortReverse)?;
         renglon(menu, t.info_panel, e.info_panel, Accion::InfoPanel)?;
+        renglon(menu, t.title_full_path, e.title_full_path, Accion::TitleFullPath)?;
     }
     separar()?;
     let s = submenu(t.transparencia)?;
@@ -151,7 +158,11 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     for i in Idioma::OPCIONES {
         renglon(s, idioma::nombre(i), e.idioma == i, Accion::Idioma(i))?;
     }
-    renglon(menu, t.configuracion, false, Accion::Configuracion)?;
+    let s = submenu(t.configuracion)?;
+    renglon(s, t.config_app, false, Accion::OpenConfig)?;
+    renglon(s, t.config_shortcuts, false, Accion::OpenInputConfig)?;
+    renglon(s, t.config_dir, false, Accion::OpenConfigDir)?;
+    renglon(s, t.config_docs, false, Accion::OpenConfigDocs)?;
     if e.has_config_errors {
         renglon(menu, t.config_errors_menu, e.config_errors_visible, Accion::ErroresConfig)?;
     }

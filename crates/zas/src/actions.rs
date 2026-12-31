@@ -150,6 +150,14 @@ pub(crate) fn execute_shortcut(
             let _ = dinamico::abrir_archivo(hwnd, &path);
             Some(())
         }
+        KeyAction::OpenConfigDocs => {
+            if repeated {
+                return None;
+            }
+            let path = preferencias::generar_documentacion_configuracion().ok()?;
+            let _ = dinamico::abrir_archivo(hwnd, &path);
+            Some(())
+        }
         KeyAction::OpenInstallDir => {
             if repeated {
                 return None;
@@ -158,6 +166,12 @@ pub(crate) fn execute_shortcut(
             let dir = exe.parent()?;
             let _ = dinamico::abrir_archivo(hwnd, dir);
             Some(())
+        }
+        KeyAction::ToggleTitleFullPath => {
+            if repeated {
+                return None;
+            }
+            ventana::con_app(App::toggle_title_full_path)
         }
     }
 }

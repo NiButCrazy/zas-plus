@@ -14,7 +14,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 - 使用 `--no-config` 时，忽略上述文件，使用内置默认配置和默认快捷键模板。
 - 使用 `--reset` 时，把默认位置的 `config.toml`、`input.toml` 恢复为默认模板，删除注册表 `HKCU\Software\Zas` 保存的窗口状态，然后直接退出，不打开窗口。
 - `config.toml` 语法错误时会回退默认设置并在界面提示；单个字段取值无效时回退该字段默认值。
-- 右键菜单的“设置”会用系统默认程序打开当前 `config.toml`；`--no-config` 下不可用。
+- 右键菜单的“设置”包含四个子项：“应用”打开当前 `config.toml`，“快捷键”打开当前 `input.toml`，“配置目录”打开配置目录，“配置文档”会在配置目录覆盖生成 `config.example.toml`、`input.example.toml` 和 `config.md`，然后用系统默认程序打开 `config.md`；`--no-config` 下前两项不可用，配置目录和配置文档回退到默认配置目录。
 
 ## config.toml
 
@@ -31,6 +31,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 | `auto_zoom_threshold` | `512` | 非负整数，长边像素 | 长边小于该值的图片自动放大；`0` 关闭 | `auto_zoom_threshold = 768` |
 | `titleless` | `false` | `true` / `false` | 启动时去掉标题栏，保留系统边框和原生缩放 | `titleless = true` |
 | `show_title_app_name` | `false` | `true` / `false` | 标题栏文件名后是否显示 ` - Zas` | `show_title_app_name = true` |
+| `title_full_path` | `false` | `true` / `false` | 标题栏是否显示完整路径；默认只显示文件名，右键菜单或快捷键可临时切换 | `title_full_path = true` |
 | `loop_gallery` | `false` | `true` / `false` | 图片列表首尾是否循环；右键菜单可临时切换 | `loop_gallery = true` |
 | `repeat_animation` | `"auto"` | `"auto"`、`"always"`、`"once"` | 动图 / SVG 动画重复策略；右键菜单可临时切换 | `repeat_animation = "once"` |
 | `menu_theme` | `"auto"` | `"auto"`、`"light"`、`"dark"` | 右键菜单主题；`auto` 跟随系统深浅色 | `menu_theme = "dark"` |
@@ -48,6 +49,7 @@ Zas Plus 采用类似 mpv 的配置文件方式，不提供设置窗口。配置
 - 启动提示会区分错误类型：`config.toml` 读取/语法错误会整份回退默认，字段值或类型无效只回退对应字段；`input.toml` 只忽略无效行，其余绑定继续生效。
 - 存在配置或快捷键错误时，右上角会自动打开“配置错误”面板记录具体字段、行号和原因，右键菜单可随时重新显示或隐藏。
 - `titleless` 也可用快捷键 `B`（默认）在当前会话临时切换。
+- 标题栏默认只显示文件名；开启完整路径模式后显示绝对路径。压缩包内图片在普通模式下显示为 `压缩包名称 > 图片名称`，完整路径模式下显示为 `压缩包完整路径 > 包内条目路径`；右键菜单“显示完整路径”或快捷键 `P`（默认）可临时切换当前会话状态，不会写回 `config.toml`。
 - `auto_zoom_threshold` 自动放大仍受最大缩放比例和窗口可显示范围限制。
 
 ### 完整示例
@@ -62,6 +64,7 @@ image_transition_duration = 150
 auto_zoom_threshold = 512
 titleless = false
 show_title_app_name = false
+title_full_path = false
 loop_gallery = false
 repeat_animation = "auto"
 menu_theme = "auto"
@@ -112,6 +115,7 @@ Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"
 | `open` | 无 | 打开文件选择对话框 | `Ctrl+O` | `Ctrl+P open` |
 | `fullscreen` | 无 | 切换全屏 / 窗口 | `F`、`F11` | `F11 fullscreen` |
 | `toggle_titleless` | 无 | 切换无标题栏窗口（当前会话） | `B` | `B toggle_titleless` |
+| `toggle_title_full_path` | 无 | 切换标题栏显示文件名 / 完整路径（当前会话） | `P` | `P toggle_title_full_path` |
 | `move` | 整数 | 切换图片，正数向后、负数向前 | `RIGHT`、`PAGEDOWN`、`SPACE`、`MOUSE_FORWARD` 为 `move 1`；`LEFT`、`PAGEUP`、`BACKSPACE`、`MOUSE_BACK` 为 `move -1` | `Ctrl+RIGHT move 2` |
 | `first` | 无 | 跳到第一张图片 | `HOME` | `HOME first` |
 | `last` | 无 | 跳到最后一张图片 | `END` | `END last` |
@@ -131,6 +135,7 @@ Ctrl+Shift+E open_with "C:\Program Files\App\app.exe"
 | `open_config` | 无 | 用系统默认程序打开当前 `config.toml` | 无 | `F1 open_config` |
 | `open_input_config` | 无 | 用系统默认程序打开当前 `input.toml` | 无 | `F2 open_input_config` |
 | `open_config_dir` | 无 | 打开配置目录；`--no-config` 时回退默认配置目录 | 无 | `F3 open_config_dir` |
+| `open_config_docs` | 无 | 在配置目录覆盖生成最新配置模板与文档，并打开 `config.md` | 无 | `F5 open_config_docs` |
 | `open_install_dir` | 无 | 打开 Zas 安装目录（`zas.exe` 所在目录） | 无 | `F4 open_install_dir` |
 
 ### 默认模板
@@ -142,6 +147,7 @@ Ctrl+C copy_file
 F fullscreen
 F11 fullscreen
 B toggle_titleless
+P toggle_title_full_path
 RIGHT move 1
 PAGEDOWN move 1
 SPACE move 1
@@ -164,6 +170,11 @@ TAB toggle_info
 0 fit
 1 actual_size
 ENTER open_welcome
+# 配置文档相关命令（默认未绑定）：
+# open_config                   # 打开 config.toml
+# open_input_config             # 打开 input.toml
+# open_config_dir               # 打开配置目录
+# open_config_docs              # 覆盖生成并打开最新配置文档
 ```
 
 ## 命令行参数

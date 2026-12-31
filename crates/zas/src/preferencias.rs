@@ -34,6 +34,8 @@ const COLOR: PCWSTR = w!("ColorFondo");
 const TRANSPARENCIA: PCWSTR = w!("Transparencia");
 
 const PLANTILLA: &str = include_str!("../../../config.example.toml");
+const PLANTILLA_INPUT: &str = include_str!("../../../input.example.toml");
+const DOCUMENTACION_CONFIG: &str = include_str!("../../../docs/config.md");
 
 /// Fondo del visor. El de fábrica es opaco porque es lo más rápido: no espera a la GPU.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -123,6 +125,8 @@ pub struct Config {
     pub titleless: bool,
     /// 标题栏文件名后是否显示“ - Zas”，默认不显示。
     pub show_title_app_name: bool,
+    /// 标题栏是否默认显示完整路径，默认只显示文件名。
+    pub title_full_path: bool,
     /// 是否循环查看图片列表，默认不循环。
     pub loop_gallery: bool,
     /// 是否只允许运行一个 Zas 实例，默认开启。
@@ -151,6 +155,7 @@ impl Default for Config {
             auto_zoom_threshold: 512,
             titleless: false,
             show_title_app_name: false,
+            title_full_path: false,
             loop_gallery: false,
             single_instance: true,
             repeat_animation: RepeatAnimation::Auto,
@@ -205,6 +210,17 @@ pub fn directorio_para_abrir() -> Option<PathBuf> {
         .unwrap_or(Path::new("."));
     fs::create_dir_all(padre).ok()?;
     Some(std::path::absolute(padre).unwrap_or_else(|_| padre.to_path_buf()))
+}
+
+/// 在配置目录生成最新默认配置模板和配置文档，覆盖已有文件，返回 `config.md` 路径。
+pub fn generar_documentacion_configuracion() -> std::io::Result<PathBuf> {
+    let directorio = directorio_para_abrir()
+        .ok_or_else(|| std::io::Error::new(ErrorKind::NotFound, "找不到配置目录"))?;
+    fs::write(directorio.join("config.example.toml"), PLANTILLA)?;
+    fs::write(directorio.join("input.example.toml"), PLANTILLA_INPUT)?;
+    let documentacion = directorio.join("config.md");
+    fs::write(&documentacion, DOCUMENTACION_CONFIG)?;
+    Ok(documentacion)
 }
 
 /// 配置读取或字段校验产生的全部错误，供启动提示和错误面板使用。
@@ -272,7 +288,7 @@ fn parsear(texto: &str) -> Result<Config, String> {
     parsear_detallado(texto).map(|(config, _)| config)
 }
 
-const CLAVES_CONFIG: [&str; 15] = [
+const CLAVES_CONFIG: [&str; 16] = [
     "language",
     "open_mode",
     "opening_effect",
@@ -281,6 +297,7 @@ const CLAVES_CONFIG: [&str; 15] = [
     "auto_zoom_threshold",
     "titleless",
     "show_title_app_name",
+    "title_full_path",
     "loop_gallery",
     "single_instance",
     "repeat_animation",
@@ -352,6 +369,9 @@ fn parsear_detallado(texto: &str) -> Result<(Config, Vec<String>), String> {
         leer_booleano(&tabla, "show_title_app_name", "show_title_app_name", &mut errores)
     {
         c.show_title_app_name = v;
+    }
+    if let Some(v) = leer_booleano(&tabla, "title_full_path", "title_full_path", &mut errores) {
+        c.title_full_path = v;
     }
     if let Some(v) = leer_booleano(&tabla, "loop_gallery", "loop_gallery", &mut errores) {
         c.loop_gallery = v;
@@ -571,6 +591,11 @@ pub fn show_title_app_name() -> bool {
     config().show_title_app_name
 }
 
+/// 标题栏是否默认显示完整路径。
+pub fn title_full_path() -> bool {
+    config().title_full_path
+}
+
 /// 是否循环查看图片列表。
 pub fn loop_gallery() -> bool {
     config().loop_gallery
@@ -750,6 +775,7 @@ mod pruebas {
             auto_zoom_threshold = 768
             titleless = true
             show_title_app_name = true
+            title_full_path = true
             loop_gallery = true
             single_instance = false
             repeat_animation = "once"
@@ -771,6 +797,7 @@ mod pruebas {
         assert_eq!(c.auto_zoom_threshold, 768);
         assert!(c.titleless);
         assert!(c.show_title_app_name);
+        assert!(c.title_full_path);
         assert!(c.loop_gallery);
         assert!(!c.single_instance);
         assert_eq!(c.repeat_animation, RepeatAnimation::Once);
@@ -851,6 +878,14 @@ mod pruebas {
         let (config, errores) = parsear_detallado(PLANTILLA).unwrap();
         assert_eq!(config, Config::default());
         assert!(errores.is_empty(), "{errores:?}");
+    }
+
+    #[test]
+    fn la_documentacion_incluye_las_opciones_nuevas() {
+        assert!(DOCUMENTACION_CONFIG.contains("title_full_path"));
+        assert!(DOCUMENTACION_CONFIG.contains("toggle_title_full_path"));
+        assert!(DOCUMENTACION_CONFIG.contains("open_config_docs"));
+        assert!(PLANTILLA_INPUT.contains("P toggle_title_full_path"));
     }
 
     #[test]
