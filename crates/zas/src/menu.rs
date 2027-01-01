@@ -22,6 +22,7 @@ pub enum Accion {
     SortReverse,
     InfoPanel,
     TitleFullPath,
+    TogglePrepareFirstPhoto,
     Transparencia(u8),
     Color([u8; 3]),
     OtroColor,
@@ -57,6 +58,8 @@ pub struct Estado {
     pub info_panel: bool,
     /// 标题栏是否显示完整路径。
     pub title_full_path: bool,
+    /// 是否已启用“准备第一张照片”计划任务。
+    pub prepare_first_photo: bool,
     /// 是否存在配置或快捷键错误。
     pub has_config_errors: bool,
     /// 配置错误面板是否显示。
@@ -174,6 +177,12 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
             Accion::TitleFullPath,
         )?;
     }
+    renglon(
+        menu,
+        t.prepare_first_photo,
+        e.prepare_first_photo,
+        Accion::TogglePrepareFirstPhoto,
+    )?;
     separar()?;
     let s = submenu(t.transparencia)?;
     for (texto, n) in t.transparencias.into_iter().zip(TRANSPARENCIAS) {

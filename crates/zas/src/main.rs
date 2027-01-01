@@ -2,6 +2,7 @@
 //! Zas: abre una foto lo antes posible y deja recorrer su carpeta.
 //!
 //! `zas [foto] [--reset] [--config archivo.toml] [--no-config] [--efecto ms] [--pintor gdi|traslucido|efecto] [--tiempos archivo.txt]`
+//! `--preparar` 单独使用，供计划任务提前完成系统扫描准备后立即退出。
 //!
 //! La configuración del usuario se lee de `%APPDATA%\Zas\config.toml`; `--config` usa otro
 //! archivo y `--no-config` arranca con los valores de fábrica. `--reset` restaura la
@@ -34,6 +35,7 @@ mod overlay;
 mod explorer_sort;
 mod preferencias;
 mod preload;
+mod prepare;
 mod sistema;
 mod single_instance;
 mod tiempos;
@@ -43,6 +45,9 @@ mod ventana;
 mod viewport_animations;
 
 fn main() {
+    if prepare::is_prepare_task() {
+        return;
+    }
     #[cfg(target_env = "gnu")]
     zas_nucleo::proteger_la_pila();
     zas_nucleo::usar_sistema(sistema::abrir);

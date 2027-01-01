@@ -66,6 +66,39 @@ pub fn esperar_a_dwm() -> Result<()> {
     }
 }
 
+/// 动态创建当前进程中已注册的 COM 组件，并在当前线程初始化 COM。
+/// 只在需要时加载相关 DLL，避免增加普通图片冷启动成本。
+pub fn create_component<T: Interface>(class_id: &GUID) -> Result<T> {
+    type Initialize = unsafe extern "system" fn(*const c_void, u32) -> HRESULT;
+    type CreateInstance = unsafe extern "system" fn(
+        *const GUID,
+        *mut c_void,
+        u32,
+        *const GUID,
+        *mut *mut c_void,
+    ) -> HRESULT;
+    const COINIT_MULTITHREADED: u32 = 0;
+    const CLSCTX_INPROC_SERVER: u32 = 1;
+    unsafe {
+        let initialize: Initialize =
+            std::mem::transmute(funcion(w!("ole32.dll"), s!("CoInitializeEx"))?);
+        let create: CreateInstance =
+            std::mem::transmute(funcion(w!("ole32.dll"), s!("CoCreateInstance"))?);
+        // 同一线程重复初始化没有副作用。
+        _ = initialize(std::ptr::null(), COINIT_MULTITHREADED);
+        let mut instance = std::ptr::null_mut();
+        create(
+            class_id,
+            std::ptr::null_mut(),
+            CLSCTX_INPROC_SERVER,
+            &T::IID,
+            &mut instance,
+        )
+        .ok()?;
+        Ok(T::from_raw(instance))
+    }
+}
+
 pub fn abrir_en_navegador(hwnd: HWND, direccion: &str) -> Result<()> {
     abrir_con_shell(hwnd, direccion)
 }

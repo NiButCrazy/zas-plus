@@ -1294,6 +1294,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         sort_reverse,
         info_panel,
         title_full_path,
+        prepare_first_photo: preferencias::prepare_first_photo(),
         has_config_errors,
         config_errors_visible,
         aspecto,
@@ -1312,6 +1313,7 @@ pub(crate) fn abrir_menu(hwnd: HWND, punto: (i32, i32)) -> Option<()> {
         Some(Accion::SortReverse) => _ = con_app(App::toggle_sort_reverse),
         Some(Accion::InfoPanel) => _ = con_app(App::toggle_info_panel),
         Some(Accion::TitleFullPath) => _ = con_app(App::toggle_title_full_path),
+        Some(Accion::TogglePrepareFirstPhoto) => _ = con_app(App::toggle_prepare_first_photo),
         Some(Accion::ErroresConfig) => _ = con_app(App::toggle_config_errors_panel),
         Some(Accion::Transparencia(transparencia)) => {
             _ = cambiar(Aspecto { transparencia, ..aspecto });

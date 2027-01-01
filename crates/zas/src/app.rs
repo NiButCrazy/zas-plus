@@ -7,6 +7,7 @@ use crate::idioma::{no_se_pudo_abrir, porcentaje, textos};
 use crate::image_transition;
 use crate::overlay::{self, DoubleClick, Press, ViewportOverlay};
 use crate::preferencias::{self, Aspecto};
+use crate::prepare;
 use crate::explorer_sort;
 use crate::preload;
 use crate::tiempos::{anotar, marcar};
@@ -788,6 +789,18 @@ impl App {
         if let Some(source) = self.current_source().cloned() {
             ventana::titular(self.hwnd, &source, self.title_full_path);
         }
+    }
+
+    /// 右键菜单切换“准备第一张照片”计划任务，并提示操作结果。
+    pub fn toggle_prepare_first_photo(&mut self) {
+        let enabled = !preferencias::prepare_first_photo();
+        let applied = prepare::set_enabled(enabled) && preferencias::save_prepare_first_photo(enabled);
+        self.rotular(match (applied, enabled) {
+            (true, true) => textos().prepare_enabled.into(),
+            (true, false) => textos().prepare_disabled.into(),
+            (false, _) => textos().prepare_failed.into(),
+        });
+        self.pintar();
     }
 
     pub fn toggle_gallery_loop(&mut self) {

@@ -287,6 +287,11 @@ Section "Zas" S_ZAS
   !insertmacro AVISAR_AL_EXPLORADOR
 SectionEnd
 
+; 安装完成后立即预热一次，让系统提前完成可执行文件扫描。
+Section "-PrepareFirstPhoto"
+  Exec '"$INSTDIR\zas.exe" --preparar'
+SectionEnd
+
 Section /o "$(T_EFECTO)" S_EFECTO
   WriteRegDWORD HKCU "Software\Zas" "EfectoApertura" 1
 SectionEnd
@@ -334,6 +339,14 @@ FunctionEnd
 
 Section "Uninstall"
   !insertmacro CERRAR_ZAS
+  ; 若启用了“准备第一张照片”计划任务，卸载时按相同命名规则删除。
+  StrCpy $0 0
+  ReadRegDWORD $0 HKCU "Software\Zas" "PrepareFirstPhoto"
+  ${If} $0 == 1
+    ReadEnvStr $1 "USERNAME"
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /F /TN "Zas $1"'
+    Pop $0
+  ${EndIf}
   !insertmacro REMOVE_FROM_USER_PATH
   !insertmacro POR_EXTENSION OLVIDAR
   DeleteRegKey HKCU "${CLASES}\Applications\zas.exe"

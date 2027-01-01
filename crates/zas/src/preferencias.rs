@@ -22,6 +22,7 @@ const CLAVE: PCWSTR = w!("Software\\Zas");
 const MODO: PCWSTR = w!("ModoVentana");
 const PRESENTADO: PCWSTR = w!("Presentado");
 const LUGAR: PCWSTR = w!("Ventana");
+const PREPARE_FIRST_PHOTO: PCWSTR = w!("PrepareFirstPhoto");
 const HKCU: isize = 0x8000_0001_u32 as i32 as isize;
 const REG_BINARY: u32 = 3;
 const REG_DWORD: u32 = 4;
@@ -676,6 +677,16 @@ pub fn forzar_ventana_normal() -> bool {
     matches!(al_abrir(), AlAbrir::Ventana)
 }
 
+/// 是否已启用“准备第一张照片”计划任务。
+pub fn prepare_first_photo() -> bool {
+    leer::<u32>(PREPARE_FIRST_PHOTO) == Some(1)
+}
+
+/// 保存“准备第一张照片”计划任务的开关状态。
+pub fn save_prepare_first_photo(enabled: bool) -> bool {
+    guardar(PREPARE_FIRST_PHOTO, REG_DWORD, &(enabled as u32))
+}
+
 /// `true` una sola vez: la primera que se usa Zas.
 pub fn estrenar() -> bool {    leer::<u32>(PRESENTADO).is_none() && guardar(PRESENTADO, REG_DWORD, &1u32)
 }
@@ -702,6 +713,9 @@ pub fn guardar_lugar(l: &Lugar) {
 
 /// Vuelve a la configuración de fábrica y borra el estado guardado en el registro.
 pub fn restablecer() -> bool {
+    if prepare_first_photo() {
+        _ = crate::prepare::set_enabled(false);
+    }
     let mut ok = true;
     match ruta_por_defecto() {
         Some(ruta) => {
@@ -716,7 +730,17 @@ pub fn restablecer() -> bool {
         }
         None => ok = false,
     }
-    for nombre in [PRESENTADO, LUGAR, MODO, EFECTO, AL_ABRIR, IDIOMA, COLOR, TRANSPARENCIA] {
+    for nombre in [
+        PRESENTADO,
+        LUGAR,
+        MODO,
+        EFECTO,
+        AL_ABRIR,
+        IDIOMA,
+        COLOR,
+        TRANSPARENCIA,
+        PREPARE_FIRST_PHOTO,
+    ] {
         borrar_valor(nombre);
     }
     ok
@@ -902,6 +926,7 @@ mod pruebas {
         assert!(DOCUMENTACION_CONFIG.contains("show_parent_folder"));
         assert!(DOCUMENTACION_CONFIG.contains("toggle_title_full_path"));
         assert!(DOCUMENTACION_CONFIG.contains("open_config_docs"));
+        assert!(DOCUMENTACION_CONFIG.contains("--preparar"));
         assert!(PLANTILLA_INPUT.contains("P toggle_title_full_path"));
     }
 
