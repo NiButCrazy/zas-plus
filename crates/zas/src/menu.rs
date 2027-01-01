@@ -177,12 +177,6 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
             Accion::TitleFullPath,
         )?;
     }
-    renglon(
-        menu,
-        t.prepare_first_photo,
-        e.prepare_first_photo,
-        Accion::TogglePrepareFirstPhoto,
-    )?;
     separar()?;
     let s = submenu(t.transparencia)?;
     for (texto, n) in t.transparencias.into_iter().zip(TRANSPARENCIAS) {
@@ -207,6 +201,13 @@ fn armar(menu: HMENU, e: &Estado, acciones: &mut Vec<Accion>) -> Result<()> {
     renglon(s, t.config_shortcuts, false, Accion::OpenInputConfig)?;
     renglon(s, t.config_dir, false, Accion::OpenConfigDir)?;
     renglon(s, t.config_docs, false, Accion::OpenConfigDocs)?;
+    let s = submenu(t.system)?;
+    renglon(
+        s,
+        t.prepare_first_photo,
+        e.prepare_first_photo,
+        Accion::TogglePrepareFirstPhoto,
+    )?;
     let s = submenu(t.about)?;
     renglon(s, t.ver_si_hay_nueva, false, Accion::VerSiHayNueva)?;
     renglon(s, t.repository, false, Accion::OpenRepository)?;
